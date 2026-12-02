@@ -1,94 +1,122 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <title>Новая вкладка</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Новая вкладка — OrbitTab</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="overlay"></div>
+  <div class="overlay" aria-hidden="true"></div>
 
-  <!-- Кнопка настроек в правом верхнем углу -->
-  <button id="settings-btn" class="icon-btn" title="Настройки" aria-label="Настройки" style="background: none; border: none; box-shadow: none;">
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/>
-    </svg>
-  </button>
-
-
-
-  <main class="container">
-    <!-- Часы -->
-    <div class="clock-wrapper">
-      <div id="clock">00:00</div>
-      <div id="date">Загрузка даты...</div>
+  <!-- Верхняя панель -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-logo" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
+        <ellipse cx="12" cy="12" rx="10.4" ry="4.6" fill="none" stroke="currentColor"
+                 stroke-width="1.5" transform="rotate(-28 12 12)"/>
+      </svg>
+      <span class="brand-name">OrbitTab</span>
     </div>
 
-    <!-- Поиск с выбором логотипа поисковика из Firefox -->
-    <form id="search-form" class="search-form">
-      <div class="engine-selector" id="engine-selector">
-        <button type="button" id="engine-btn" class="engine-btn" title="Выбрать поисковую систему">
-          <img id="current-engine-icon" src="" alt="Поиск">
-          <span class="arrow">▾</span>
-        </button>
-        <div id="engine-dropdown" class="engine-dropdown hidden"></div>
+    <button id="settings-btn" class="icon-btn" type="button" title="Настройки" aria-label="Настройки">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.05 7.05 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87a.49.49 0 00.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Основная область -->
+  <main class="layout">
+    <section class="main-col">
+      <!-- Часы и погода над поиском -->
+      <div class="hero hidden" id="hero">
+        <div class="hero-slot" id="hero-clock"></div>
+        <div class="hero-slot" id="hero-weather"></div>
       </div>
 
-      <input type="text" id="search-input" placeholder="Поиск в интернете..." autocomplete="off" autofocus>
-      <button type="submit" class="search-submit">Найти</button>
-    </form>
+      <form id="search-form" class="search-form" autocomplete="off">
+        <div class="engine-selector" id="engine-selector">
+          <button type="button" id="engine-btn" class="engine-btn" aria-haspopup="listbox"
+                  aria-expanded="false" title="Выбрать поисковую систему">
+            <span class="engine-ico">
+              <img id="current-engine-icon" alt="" hidden>
+              <span id="current-engine-letter" class="engine-letter">G</span>
+            </span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 9l6 6 6-6"/>
+            </svg>
+          </button>
+          <div id="engine-dropdown" class="engine-dropdown hidden" role="listbox"></div>
+        </div>
 
-    <!-- Сетка закладок -->
-    <div class="grid" id="bookmarks-grid"></div>
+        <input type="text" id="search-input" placeholder="Поиск в интернете…"
+               autocomplete="off" autofocus spellcheck="false" aria-label="Поисковый запрос">
+
+        <button type="submit" class="search-submit" title="Найти" aria-label="Найти">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.6"/>
+            <path d="M16 16l4.7 4.7"/>
+          </svg>
+        </button>
+      </form>
+
+      <div class="grid shape-square" id="bookmarks-grid"></div>
+    </section>
+
+    <aside class="rail" id="widget-rail" aria-label="Виджеты"></aside>
   </main>
 
-  <!-- Панель настроек -->
-  <div id="settings-panel" class="panel hidden">
-    <h3>Настройки</h3>
-
-    <label>Форма плиток:</label>
-    <div class="shape-options">
-      <button type="button" class="shape-btn active" data-shape="square" title="Квадрат">■</button>
-      <button type="button" class="shape-btn" data-shape="circle" title="Круг (2D орбиты)">●</button>
-      <button type="button" class="shape-btn" data-shape="orbit3d" title="3D Космос">🪐</button>
-      <button type="button" class="shape-btn" data-shape="hex" title="Шестиугольник">⬡</button>
+  <!-- Панель настроек (выдвижная) -->
+  <div id="drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="settings-panel" class="drawer" role="dialog" aria-label="Настройки" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-title">
+        <h3>Настройки</h3>
+        <p>Всё сохраняется автоматически</p>
+      </div>
+      <button id="close-settings" class="icon-btn ghost" type="button" title="Закрыть" aria-label="Закрыть настройки">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
-
-
-    <hr class="divider">
-
-    <label>Готовые темы фона:</label>
-    <div class="presets">
-      <button class="preset" data-bg="linear-gradient(135deg, #1a1a2e, #16213e)" style="background: linear-gradient(135deg, #1a1a2e, #16213e);"></button>
-      <button class="preset" data-bg="linear-gradient(135deg, #2b1055, #7597de)" style="background: linear-gradient(135deg, #2b1055, #7597de);"></button>
-      <button class="preset" data-bg="linear-gradient(135deg, #134e5e, #71b280)" style="background: linear-gradient(135deg, #134e5e, #71b280);"></button>
-      <button class="preset" data-bg="linear-gradient(135deg, #3a1c71, #d76d77, #ffaf7b)" style="background: linear-gradient(135deg, #3a1c71, #d76d77, #ffaf7b);"></button>
-    </div>
-
-    <label for="bg-color">Или свой цвет:</label>
-    <input type="color" id="bg-color" value="#1c1b22">
-
-    <label for="bg-file">Загрузить картинку с ПК:</label>
-    <input type="file" id="bg-file" accept="image/*">
-
-    <button id="close-settings" class="btn-secondary">Закрыть</button>
-  </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
 
   <!-- Модальное окно добавления закладки -->
   <div id="add-modal" class="modal hidden">
     <div class="modal-content">
       <h3>Добавить сайт</h3>
-      <input type="text" id="site-title" placeholder="Название (например, YouTube)">
-      <input type="text" id="site-url" placeholder="Ссылка (например, youtube.com)">
+      <div class="field">
+        <span class="field-label">Название</span>
+        <input class="input" type="text" id="site-title" placeholder="Например, YouTube" autocomplete="off">
+      </div>
+      <div class="field">
+        <span class="field-label">Ссылка</span>
+        <input class="input" type="text" id="site-url" placeholder="youtube.com" autocomplete="off">
+      </div>
+      <div class="field">
+        <span class="field-label">Цвет плитки</span>
+        <div id="site-color"></div>
+      </div>
       <div class="modal-actions">
-        <button id="save-site" class="btn-primary">Сохранить</button>
-        <button id="cancel-site" class="btn-secondary">Отмена</button>
+        <button id="save-site" class="btn btn-accent">Сохранить</button>
+        <button id="cancel-site" class="btn btn-ghost">Отмена</button>
       </div>
     </div>
   </div>
 
+  <!-- Всплывающая палитра цвета плитки -->
+  <div id="tile-palette" class="tile-palette hidden" role="dialog" aria-label="Цвет плитки"></div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="core.js"></script>
   <script src="orbit3d.js"></script>
+  <script src="widgets.js"></script>
   <script src="newtab.js"></script>
 </body>
 </html>
-

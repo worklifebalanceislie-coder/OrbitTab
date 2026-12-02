@@ -1,46 +1,136 @@
-// 1. ЧАСЫ И ДАТА
-function updateClock() {
-  const now = new Date();
-  const hours = String(now.getHours()).padStart(2, '0');
-  const minutes = String(now.getMinutes()).padStart(2, '0');
-  const clockEl = document.getElementById('clock');
-  const dateEl = document.getElementById('date');
+/* ============================================================
+   OrbitTab · newtab.js — поиск, плитки, настройки, инициализация
+   ============================================================ */
+"use strict";
 
-  if (clockEl) clockEl.textContent = hours + ':' + minutes;
-  if (dateEl) {
-    const options = { weekday: 'long', day: 'numeric', month: 'long' };
-    dateEl.textContent = now.toLocaleDateString('ru-RU', options);
-  }
-}
-setInterval(updateClock, 1000);
-updateClock();
-
-// 2. ПОИСК ЧЕРЕЗ ВСТРОЕННЫЕ ПОИСКОВИКИ FIREFOX С ЛОГОТИПАМИ
+/* ============================================================
+   1. ПОИСК
+   ============================================================ */
 const engineBtn = document.getElementById("engine-btn");
 const currentEngineIcon = document.getElementById("current-engine-icon");
+const currentEngineLetter = document.getElementById("current-engine-letter");
 const engineDropdown = document.getElementById("engine-dropdown");
 const searchInput = document.getElementById("search-input");
 
 let currentEngineName = "Google";
 
+const ENGINE_FALLBACK = [
+  { match: "yandex", domain: "yandex.ru" },
+  { match: "duck", domain: "duckduckgo.com" },
+  { match: "bing", domain: "bing.com" },
+  { match: "google", domain: "google.com" },
+  { match: "wiki", domain: "wikipedia.org" },
+  { match: "github", domain: "github.com" },
+  { match: "brave", domain: "brave.com" },
+  { match: "ecosia", domain: "ecosia.org" },
+  { match: "startpage", domain: "startpage.com" },
+  { match: "qwant", domain: "qwant.com" },
+  { match: "mail", domain: "mail.ru" },
+];
+
+const ENGINE_SEARCH_URL = [
+  { match: "yandex", url: "https://yandex.com/search/?text=" },
+  { match: "duck", url: "https://duckduckgo.com/?q=" },
+  { match: "bing", url: "https://www.bing.com/search?q=" },
+  { match: "google", url: "https://www.google.com/search?q=" },
+  { match: "wiki", url: "https://ru.wikipedia.org/w/index.php?search=" },
+  { match: "github", url: "https://github.com/search?q=" },
+  { match: "brave", url: "https://search.brave.com/search?q=" },
+  { match: "ecosia", url: "https://www.ecosia.org/search?q=" },
+  { match: "startpage", url: "https://www.startpage.com/sp/search?query=" },
+  { match: "qwant", url: "https://www.qwant.com/?q=" },
+  { match: "mail", url: "https://go.mail.ru/search?q=" },
+];
+
+function matchEngine(list, name) {
+  const lower = String(name || "").toLowerCase();
+  return list.find(e => lower.includes(e.match)) || null;
+}
+
+function engineIconUrls(name) {
+  const hit = matchEngine(ENGINE_FALLBACK, name);
+  if (!hit) return [];
+  const enc = encodeURIComponent(hit.domain);
+  return [
+    "https://www.google.com/s2/favicons?domain=" + enc + "&sz=64",
+    "https://icons.duckduckgo.com/ip3/" + hit.domain + ".ico",
+    "https://icons.duckduckgo.com/ip3/" + hit.domain,
+  ];
+}
+
 function getFallbackIcon(name) {
-  const lower = (name || "").toLowerCase();
-  if (lower.includes("yandex") || lower.includes("яндекс")) return "https://duckduckgo.com";
-  if (lower.includes("duck")) return "https://duckduckgo.com";
-  if (lower.includes("bing")) return "https://duckduckgo.com";
-  if (lower.includes("wiki")) return "https://duckduckgo.com";
-  return "https://duckduckgo.com";
+  return engineIconUrls(name)[0] || "";
+}
+
+function engineLetter(name) {
+  return (String(name || "?").trim()[0] || "?").toUpperCase();
+}
+
+/* Устанавливает иконку, перебирая список URL при ошибках загрузки */
+function setEngineIcon(srcs, name) {
+  const list = Array.isArray(srcs) ? srcs : (srcs ? [srcs] : []);
+  currentEngineLetter.textContent = engineLetter(name);
+  let i = 0;
+
+  const tryNext = () => {
+    if (i >= list.length) {
+      currentEngineIcon.hidden = true;
+      currentEngineIcon.removeAttribute("src");
+      currentEngineLetter.hidden = false;
+      return;
+    }
+    currentEngineIcon.hidden = false;
+    currentEngineLetter.hidden = true;
+    currentEngineIcon.src = list[i++];
+  };
+
+  currentEngineIcon.onerror = tryNext;
+  tryNext();
+}
+
+function makeEngineIcon(eng) {
+  const wrap = h("span", "engine-ico");
+  const img = document.createElement("img");
+  img.alt = "";
+  const letter = h("span", "engine-letter", engineLetter(eng.name));
+  letter.hidden = true;
+
+  const list = (eng.favIconUrl ? [eng.favIconUrl] : []).concat(engineIconUrls(eng.name))
+    .filter((v, i, a) => v && a.indexOf(v) === i);
+  let i = 0;
+
+  const tryNext = () => {
+    if (i >= list.length) {
+      img.hidden = true;
+      letter.hidden = false;
+      return;
+    }
+    img.hidden = false;
+    letter.hidden = true;
+    img.src = list[i++];
+  };
+
+  if (list.length) {
+    img.addEventListener("error", tryNext);
+    tryNext();
+  } else {
+    img.hidden = true;
+    letter.hidden = false;
+  }
+  wrap.append(img, letter);
+  return wrap;
 }
 
 function selectEngine(engineObj) {
   if (!engineObj) return;
   currentEngineName = engineObj.name;
-  currentEngineIcon.src = engineObj.favIconUrl || getFallbackIcon(engineObj.name);
-  currentEngineIcon.alt = engineObj.name;
+  setEngineIcon(
+    (engineObj.favIconUrl ? [engineObj.favIconUrl] : []).concat(engineIconUrls(engineObj.name)),
+    engineObj.name
+  );
   engineBtn.title = "Поисковик: " + engineObj.name;
-  searchInput.placeholder = "Поиск в " + engineObj.name + "...";
-
-  document.querySelectorAll(".engine-item").forEach(item => {
+  searchInput.placeholder = "Поиск в " + engineObj.name + "…";
+  engineDropdown.querySelectorAll(".engine-item").forEach(item => {
     item.classList.toggle("active", item.dataset.name === engineObj.name);
   });
 }
@@ -58,44 +148,37 @@ async function initSearchEngines() {
   } catch (e) {}
 
   if (!engines || engines.length === 0) {
-    engines = [{ name: "Google", isDefault: true, favIconUrl: getFallbackIcon("Google") }];
+    engines = [
+      { name: "Google", isDefault: true, favIconUrl: getFallbackIcon("Google") },
+      { name: "DuckDuckGo", isDefault: false, favIconUrl: getFallbackIcon("DuckDuckGo") },
+      { name: "Yandex", isDefault: false, favIconUrl: getFallbackIcon("Yandex") },
+    ];
   }
 
   engineDropdown.innerHTML = "";
-  let activeEngine = engines.at(0);
+  let activeEngine = engines[0];
 
   engines.forEach(eng => {
-    if (savedEngineName && eng.name === savedEngineName) {
-      activeEngine = eng;
-    } else if (!savedEngineName && eng.isDefault) {
-      activeEngine = eng;
-    }
+    if (savedEngineName && eng.name === savedEngineName) activeEngine = eng;
+    else if (!savedEngineName && eng.isDefault) activeEngine = eng;
 
-    const item = document.createElement("button");
+    const item = h("button", "engine-item");
     item.type = "button";
-    item.className = "engine-item";
     item.dataset.name = eng.name;
+    item.setAttribute("role", "option");
+    item.append(makeEngineIcon(eng), h("span", "", eng.name));
 
-    const img = document.createElement("img");
-    img.src = eng.favIconUrl || getFallbackIcon(eng.name);
-    img.alt = eng.name;
-
-    const label = document.createElement("span");
-    label.textContent = eng.name;
-
-    item.appendChild(img);
-    item.appendChild(label);
-
-    item.onclick = async () => {
+    item.addEventListener("click", async () => {
       selectEngine(eng);
       engineDropdown.classList.add("hidden");
+      engineBtn.setAttribute("aria-expanded", "false");
       searchInput.focus();
       try {
         if (typeof browser !== "undefined" && browser.storage) {
           await browser.storage.local.set({ selectedEngine: eng.name });
         }
       } catch (e) {}
-    };
+    });
 
     engineDropdown.appendChild(item);
   });
@@ -103,86 +186,179 @@ async function initSearchEngines() {
   selectEngine(activeEngine);
 }
 
-engineBtn.onclick = (e) => {
+engineBtn.addEventListener("click", e => {
   e.stopPropagation();
-  engineDropdown.classList.toggle("hidden");
-};
+  const open = engineDropdown.classList.toggle("hidden");
+  engineBtn.setAttribute("aria-expanded", String(!open));
+});
 
-document.addEventListener("click", (e) => {
+document.addEventListener("click", e => {
   const selector = document.getElementById("engine-selector");
   if (selector && !selector.contains(e.target)) {
     engineDropdown.classList.add("hidden");
+    engineBtn.setAttribute("aria-expanded", "false");
   }
 });
 
-document.getElementById("search-form").addEventListener("submit", function(e) {
+document.getElementById("search-form").addEventListener("submit", function (e) {
   e.preventDefault();
   const query = searchInput.value.trim();
   if (!query) return;
 
   if (typeof browser !== "undefined" && browser.search && browser.search.search) {
-    browser.search.search({
-      query: query,
-      engine: currentEngineName
-    });
+    Promise.resolve(browser.search.search({ query: query, engine: currentEngineName }))
+      .catch(() => { window.location.href = fallbackSearchUrl(query); });
   } else {
-    window.location.href = "https://google.com" + query;
+    window.location.href = fallbackSearchUrl(query);
   }
 });
 
-// 3. АВТОМАТИЧЕСКИЙ ФОН ДЛЯ ПЛИТКИ
+function fallbackSearchUrl(query) {
+  const hit = matchEngine(ENGINE_SEARCH_URL, currentEngineName);
+  return (hit ? hit.url : "https://duckduckgo.com/?q=") + encodeURIComponent(query);
+}
+
+/* ============================================================
+   2. ЦВЕТА ПЛИТОК
+   ============================================================ */
 function generateTileGradient(str) {
   let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+  for (let i = 0; i < String(str).length; i++) {
+    hash = String(str).charCodeAt(i) + ((hash << 5) - hash);
   }
   const hue1 = Math.abs(hash % 360);
   const hue2 = (hue1 + 45) % 360;
-  return "linear-gradient(135deg, hsl(" + hue1 + ", 65%, 42%), hsl(" + hue2 + ", 70%, 32%))";
+  return "linear-gradient(135deg, hsl(" + hue1 + ", 65%, 46%), hsl(" + hue2 + ", 70%, 32%))";
 }
 
-// 4. ХРАНИЛИЩЕ, ФОРМЫ И СЕТКИ (КВАДРАТЫ, СОТЫ, ОРБИТЫ)
+function effectiveTileColor(site) {
+  if (site && site.color) return normHex(site.color);
+  if (cfg.tileColorMode === "custom") return normHex(cfg.tileColor);
+  const auto = cfg.siteColors[site ? site.url : ""];
+  return auto ? normHex(auto) : null;
+}
+
+function tileBackground(site) {
+  const color = effectiveTileColor(site);
+  return color ? tileGradient(color) : generateTileGradient(site.url);
+}
+
+function tileTextColor(site) {
+  const color = effectiveTileColor(site);
+  if (!color) return "#ffffff";
+  return contrastText(shade(color, -0.08), 0.4);
+}
+
+function applyTileVars(el, site) {
+  const color = effectiveTileColor(site);
+  const text = tileTextColor(site);
+  el.style.setProperty("--tile-text", text);
+  el.style.setProperty("--tile-shadow", text === "#ffffff" ? "0 1px 3px rgba(0,0,0,.45)" : "none");
+  el.style.background = tileBackground(site);
+}
+
+const colorFailures = {};
+let colorScanRunning = false;
+
+function applyColorToTiles(siteUrl) {
+  const site = sites.find(s => s.url === siteUrl);
+  if (!site) return;
+  document.querySelectorAll("#bookmarks-grid .tile[data-site-url]").forEach(el => {
+    if (el.dataset.siteUrl === siteUrl) applyTileVars(el, site);
+  });
+}
+
+async function ensureSiteColors() {
+  if (!cfg || colorScanRunning) return;
+  const pending = sites.filter(s => !cfg.siteColors[s.url] && !colorFailures[s.url]);
+  if (!pending.length) return;
+
+  colorScanRunning = true;
+  try {
+    await mapLimit(pending, 4, async site => {
+      const color = await detectSiteColor(site.url);
+      if (color) {
+        cfg.siteColors[site.url] = color;
+        applyColorToTiles(site.url);
+      } else {
+        colorFailures[site.url] = 1;
+      }
+    });
+    saveCfg();
+  } finally {
+    colorScanRunning = false;
+  }
+}
+
+/* ============================================================
+   3. ЗАКЛАДКИ: ХРАНИЛИЩЕ
+   ============================================================ */
 const defaultSites = [
   { title: "YouTube", url: "https://youtube.com" },
   { title: "Google", url: "https://google.com" },
   { title: "GitHub", url: "https://github.com" },
-  { title: "Wikipedia", url: "https://wikipedia.org" }
+  { title: "Wikipedia", url: "https://wikipedia.org" },
 ];
 
 let sites = [];
 let currentShape = "square";
 
+function makeSiteId() {
+  return "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function normalizeSites(list) {
+  return (Array.isArray(list) ? list : []).filter(s => s && s.url).map(s => {
+    const out = { id: s.id || makeSiteId(), title: s.title || s.url, url: s.url };
+    if (s.color) out.color = normHex(s.color) || null;
+    if (!out.color) delete out.color;
+    return out;
+  });
+}
+
 async function loadSites() {
+  let loaded = null;
   try {
     if (typeof browser !== "undefined" && browser.storage) {
       const data = await browser.storage.local.get("sites");
-      if (data.sites) {
-        sites = data.sites;
-        renderSites();
-        return;
-      }
+      if (data.sites) loaded = data.sites;
     }
   } catch (e) {}
 
-  const saved = localStorage.getItem("custom_sites");
-  sites = saved ? JSON.parse(saved) : [...defaultSites];
+  if (!loaded) {
+    try {
+      const raw = LS.get("custom_sites");
+      if (raw) loaded = JSON.parse(raw);
+    } catch (e) {}
+  }
+
+  sites = normalizeSites(loaded && loaded.length ? loaded : defaultSites);
   renderSites();
 }
 
 async function saveSites() {
   renderSites();
-  try {
-    localStorage.setItem("custom_sites", JSON.stringify(sites));
-  } catch (e) {}
+  try { LS.set("custom_sites", JSON.stringify(sites)); } catch (e) {}
   try {
     if (typeof browser !== "undefined" && browser.storage) {
-      await browser.storage.local.set({ sites });
+      const p = browser.storage.local.set({ sites });
+      if (p && typeof p.catch === "function") p.catch(() => {});
     }
   } catch (e) {}
 }
 
+/* ============================================================
+   4. МОДАЛКА ДОБАВЛЕНИЯ САЙТА
+   ============================================================ */
+let newSiteColor = null;
+
 function openAddModal() {
   document.getElementById("add-modal").classList.remove("hidden");
+  newSiteColor = null;
+  buildTileColorPicker(document.getElementById("site-color"), {
+    get: () => newSiteColor,
+    set: v => { newSiteColor = v; },
+  });
   document.getElementById("site-title").focus();
 }
 
@@ -190,50 +366,48 @@ function closeAddModal() {
   document.getElementById("add-modal").classList.add("hidden");
   document.getElementById("site-title").value = "";
   document.getElementById("site-url").value = "";
+  newSiteColor = null;
 }
 
+/* ============================================================
+   5. ПЕРЕТАСКИВАНИЕ ПЛИТОК (2D) И FLIP-АНИМАЦИЯ
+   ============================================================ */
 let draggedIndex = null;
 let isSwapping = false;
 const iconCache = {};
 
-// Плавная FLIP-анимация переезда соседних плиток на новые места
 function animateGridReorder(mutateSitesCallback) {
-  // 1. Запоминаем текущие координаты всех плиток (First)
   const oldRects = new Map();
-  document.querySelectorAll("#bookmarks-grid .tile").forEach((el, idx) => {
-    const key = el.dataset.url || ("add-" + idx);
-    oldRects.set(key, el.getBoundingClientRect());
+  document.querySelectorAll("#bookmarks-grid .tile").forEach(el => {
+    if (!el.dataset.key) return;
+    oldRects.set(el.dataset.key, el.getBoundingClientRect());
   });
 
-  // 2. Меняем порядок в массиве и перерисовываем сетку (Last)
   mutateSitesCallback();
   renderSites();
 
-  // 3. Вычисляем разницу и плавно анимируем сдвиг (Invert & Play)
-  document.querySelectorAll("#bookmarks-grid .tile").forEach((el, idx) => {
-    const key = el.dataset.url || ("add-" + idx);
+  document.querySelectorAll("#bookmarks-grid .tile").forEach(el => {
+    const key = el.dataset.key;
+    if (!key) return;
     const oldRect = oldRects.get(key);
     if (!oldRect) return;
 
     const newRect = el.getBoundingClientRect();
     const dx = oldRect.left - newRect.left;
     const dy = oldRect.top - newRect.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
 
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-      el.style.transition = "none";
-      el.style.transform = `translate(${dx}px, ${dy}px)`;
-
+    el.style.transition = "none";
+    el.style.transform = "translate(" + dx + "px, " + dy + "px)";
+    requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          el.style.transition = "transform 0.32s cubic-bezier(0.2, 0.85, 0.25, 1)";
-          el.style.transform = "";
-        });
+        el.style.transition = "transform 0.32s cubic-bezier(0.2, 0.85, 0.25, 1)";
+        el.style.transform = "";
       });
-    }
+    });
   });
 }
 
-// Вычисляет, над какой плиткой сейчас находится курсор, и запускает анимированный обмен
 function checkLiveSwap(clientX, clientY) {
   if (draggedIndex === null || isSwapping) return;
 
@@ -247,44 +421,124 @@ function checkLiveSwap(clientX, clientY) {
     const padY = rect.height * 0.18;
 
     if (
-      clientX >= rect.left + padX &&
-      clientX <= rect.right - padX &&
-      clientY >= rect.top + padY &&
-      clientY <= rect.bottom - padY
+      clientX >= rect.left + padX && clientX <= rect.right - padX &&
+      clientY >= rect.top + padY && clientY <= rect.bottom - padY
     ) {
       isSwapping = true;
       animateGridReorder(() => {
-        const movedItem = sites.splice(draggedIndex, 1).at(0);
+        const movedItem = sites.splice(draggedIndex, 1)[0];
         sites.splice(targetIdx, 0, movedItem);
         draggedIndex = targetIdx;
       });
-      setTimeout(() => {
-        isSwapping = false;
-      }, 140);
+      setTimeout(() => { isSwapping = false; }, 140);
       break;
     }
   }
 }
 
+/* ============================================================
+   6. ПАЛИТРА ЦВЕТА ПЛИТКИ (кнопка на самой плитке)
+   ============================================================ */
+function buildTileColorPicker(container, api) {
+  container.innerHTML = "";
+  const wrap = h("div", "tile-color-picker");
+
+  const autoBtn = h("button", "btn btn-ghost tp-auto", "Как у сайта");
+  autoBtn.type = "button";
+  autoBtn.title = "Автоматический цвет сайта";
+  autoBtn.classList.toggle("active", !api.get());
+  autoBtn.addEventListener("click", () => {
+    api.set(null);
+    api.onChange && api.onChange(null);
+    wrap.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
+    autoBtn.classList.add("active");
+  });
+  wrap.appendChild(autoBtn);
+
+  const sw = swatches(TILE_COLOR_PRESETS, api.get() || "", c => {
+    api.set(c);
+    autoBtn.classList.remove("active");
+    api.onChange && api.onChange(c);
+  }, 6);
+  wrap.appendChild(sw);
+
+  const well = colorWell("Свой цвет", api.get() || cfg.tileColor, c => {
+    api.set(normHex(c));
+    autoBtn.classList.remove("active");
+    api.onChange && api.onChange(normHex(c));
+  });
+  wrap.appendChild(well);
+
+  container.appendChild(wrap);
+}
+
+function openTilePalette(tileEl, site) {
+  const pop = document.getElementById("tile-palette");
+  pop.innerHTML = '<div class="tp-title">' + icon("palette", 15) + "<span>Цвет плитки</span></div>";
+  const holder = h("div", "tp-holder");
+  pop.appendChild(holder);
+
+  buildTileColorPicker(holder, {
+    get: () => site.color || null,
+    set: v => {
+      if (v) site.color = v;
+      else delete site.color;
+      saveSites();
+      closeTilePalette();
+    },
+  });
+
+  const rect = tileEl.getBoundingClientRect();
+  pop.classList.remove("hidden");
+  const popW = pop.offsetWidth || 230;
+  const popH = pop.offsetHeight || 180;
+  let left = clamp(rect.left + rect.width / 2 - popW / 2, 10, window.innerWidth - popW - 10);
+  let top = rect.bottom + 10;
+  if (top + popH > window.innerHeight - 10) top = Math.max(10, rect.top - popH - 10);
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+
+  setTimeout(() => {
+    document.addEventListener("pointerdown", paletteOutside, true);
+    document.addEventListener("keydown", paletteEsc, true);
+  }, 0);
+}
+
+function paletteOutside(e) {
+  const pop = document.getElementById("tile-palette");
+  if (!pop.contains(e.target)) closeTilePalette();
+}
+function paletteEsc(e) {
+  if (e.key === "Escape") closeTilePalette();
+}
+function closeTilePalette() {
+  const pop = document.getElementById("tile-palette");
+  if (pop) pop.classList.add("hidden");
+  document.removeEventListener("pointerdown", paletteOutside, true);
+  document.removeEventListener("keydown", paletteEsc, true);
+}
+
+/* ============================================================
+   7. СОЗДАНИЕ ПЛИТКИ
+   ============================================================ */
 function createSiteTile(site, index) {
   const a = document.createElement("a");
   a.className = "tile";
   a.href = site.url;
   a.dataset.index = String(index);
-  a.dataset.url = site.url + "_" + index;
-  a.style.background = generateTileGradient(site.url);
+  a.dataset.key = site.id;
+  a.dataset.siteUrl = site.url;
   a.draggable = false;
+  applyTileVars(a, site);
 
   if (draggedIndex === index && currentShape !== "orbit3d") {
     a.classList.add("live-placeholder");
   }
 
-  // --- РЕЖИМ 1: ЖИВОЕ АНИМИРОВАННОЕ ПЕРЕТАСКИВАНИЕ ДЛЯ 2D ---
+  /* --- РЕЖИМ 1: ЖИВОЕ ПЕРЕТАСКИВАНИЕ ДЛЯ 2D --- */
   if (currentShape !== "orbit3d") {
-    a.draggable = false;
-
-    a.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.target.closest(".delete-btn")) return;
+    a.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || e.target.closest(".tile-act")) return;
 
       const startX = e.clientX;
       const startY = e.clientY;
@@ -303,12 +557,8 @@ function createSiteTile(site, index) {
         if (!isDragging && Math.hypot(dx, dy) > 6) {
           isDragging = true;
           draggedIndex = index;
-
-          // Запрещаем выделение текста на всей странице на время перетаскивания
           document.body.classList.add("is-dragging");
-          if (window.getSelection) {
-            window.getSelection().removeAllRanges();
-          }
+          if (window.getSelection) window.getSelection().removeAllRanges();
 
           floatingClone = a.cloneNode(true);
           floatingClone.classList.add("live-dragging", "clone-" + currentShape);
@@ -321,15 +571,13 @@ function createSiteTile(site, index) {
           renderSites();
         }
 
-
         if (isDragging && floatingClone) {
           floatingClone.style.left = (moveEvent.clientX - offsetX) + "px";
           floatingClone.style.top = (moveEvent.clientY - offsetY) + "px";
 
-          // Лёгкий живой наклон в сторону горизонтального движения
           const velocityX = Math.max(-15, Math.min(15, (moveEvent.clientX - lastX) * 0.6));
           lastX = moveEvent.clientX;
-          floatingClone.style.transform = `scale(1.08) rotate(${velocityX.toFixed(1)}deg)`;
+          floatingClone.style.transform = "scale(1.08) rotate(" + velocityX.toFixed(1) + "deg)";
 
           checkLiveSwap(moveEvent.clientX, moveEvent.clientY);
         }
@@ -341,34 +589,25 @@ function createSiteTile(site, index) {
         document.body.classList.remove("is-dragging");
 
         if (isDragging) {
-          if (floatingClone) {
-            floatingClone.remove();
-            floatingClone = null;
-          }
+          if (floatingClone) { floatingClone.remove(); floatingClone = null; }
           draggedIndex = null;
           isSwapping = false;
           saveSites();
 
-          const preventClick = (clickEvent) => {
-            clickEvent.preventDefault();
-            clickEvent.stopPropagation();
-          };
+          const preventClick = ev => { ev.preventDefault(); ev.stopPropagation(); };
           window.addEventListener("click", preventClick, { capture: true, once: true });
-          setTimeout(() => {
-            window.removeEventListener("click", preventClick, { capture: true });
-          }, 50);
+          setTimeout(() => window.removeEventListener("click", preventClick, { capture: true }), 50);
         }
       }
-
 
       window.addEventListener("pointermove", onPointerMove);
       window.addEventListener("pointerup", onPointerUp);
     });
   } else {
-    // --- РЕЖИМ 2: DRAG-AND-DROP ДЛЯ 3D-ОРБИТЫ ---
+    /* --- РЕЖИМ 2: DRAG-AND-DROP ДЛЯ 3D-ОРБИТЫ --- */
     a.draggable = true;
 
-    a.addEventListener("dragstart", (e) => {
+    a.addEventListener("dragstart", e => {
       draggedIndex = index;
       a.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
@@ -381,35 +620,27 @@ function createSiteTile(site, index) {
       document.querySelectorAll(".tile.drag-over").forEach(el => el.classList.remove("drag-over"));
     });
 
-    a.addEventListener("dragover", (e) => {
+    a.addEventListener("dragover", e => {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
-      if (draggedIndex !== null && draggedIndex !== index) {
-        a.classList.add("drag-over");
-      }
+      if (draggedIndex !== null && draggedIndex !== index) a.classList.add("drag-over");
     });
 
-    a.addEventListener("dragleave", () => {
-      a.classList.remove("drag-over");
-    });
+    a.addEventListener("dragleave", () => a.classList.remove("drag-over"));
 
-    a.addEventListener("drop", (e) => {
+    a.addEventListener("drop", e => {
       e.preventDefault();
       a.classList.remove("drag-over");
       if (draggedIndex === null || draggedIndex === index) return;
-
-      const movedItem = sites.splice(draggedIndex, 1).at(0);
+      const movedItem = sites.splice(draggedIndex, 1)[0];
       sites.splice(index, 0, movedItem);
       draggedIndex = null;
       saveSites();
     });
   }
 
-  // --- ЗАГРУЗКА ЛОГОТИПА С КЭШИРОВАНИЕМ ---
-  let origin = "";
-  let domain = "";
-  let rootDomain = "";
-
+  /* --- ЛОГОТИП С КЭШИРОВАНИЕМ И ЗАПАСНЫМИ ИСТОЧНИКАМИ --- */
+  let origin = "", domain = "", rootDomain = "";
   try {
     const urlObj = new URL(site.url);
     origin = urlObj.origin;
@@ -423,117 +654,147 @@ function createSiteTile(site, index) {
 
   const iconSources = [
     origin + "/favicon.ico",
-    "https://duckduckgo.com" + domain + ".ico",
-    "https://duckduckgo.com" + rootDomain + ".ico",
-    "https://google.com" + rootDomain + "&sz=64"
-  ];
+    "https://icons.duckduckgo.com/ip3/" + domain + ".ico",
+    "https://icons.duckduckgo.com/ip3/" + rootDomain + ".ico",
+    "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(rootDomain) + "&sz=64",
+  ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+  function addLetter() {
+    const letterBox = h("div", "tile-letter", (site.title || domain || "?").charAt(0));
+    a.appendChild(letterBox);
+  }
 
   if (iconCache[site.url] === "LETTER") {
-    const letterBox = document.createElement("div");
-    letterBox.className = "tile-letter";
-    letterBox.textContent = (site.title || domain || "?").charAt(0);
-    a.appendChild(letterBox);
+    addLetter();
   } else {
     let attempt = 0;
     const img = document.createElement("img");
     img.alt = "";
     img.draggable = false;
-    img.src = iconCache[site.url] || iconSources.at(0);
+    img.src = iconCache[site.url] || iconSources[0];
 
-    img.onload = () => {
-      iconCache[site.url] = img.src;
-    };
-
-    img.onerror = () => {
+    img.addEventListener("load", () => { iconCache[site.url] = img.src; });
+    img.addEventListener("error", () => {
       attempt++;
       if (attempt < iconSources.length) {
-        img.src = iconSources.at(attempt);
+        img.src = iconSources[attempt];
       } else {
         iconCache[site.url] = "LETTER";
-        const letterBox = document.createElement("div");
-        letterBox.className = "tile-letter";
-        letterBox.textContent = (site.title || domain || "?").charAt(0);
-        img.replaceWith(letterBox);
+        addLetter();
+        img.remove();
       }
-    };
+    });
 
     a.appendChild(img);
   }
 
-  const title = document.createElement("div");
-  title.className = "tile-title";
-  title.textContent = site.title;
+  /* --- КНОПКИ НА ПЛИТКЕ --- */
+  const actions = h("span", "tile-actions");
 
-  const delBtn = document.createElement("button");
+  const paletteBtn = h("button", "tile-act palette-btn", icon("palette", 12));
+  paletteBtn.type = "button";
+  paletteBtn.title = "Цвет плитки";
+  paletteBtn.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openTilePalette(a, site);
+  });
+
+  const delBtn = h("button", "tile-act delete-btn", icon("close", 12));
   delBtn.type = "button";
-  delBtn.className = "delete-btn";
-  delBtn.textContent = "✕";
   delBtn.title = "Удалить";
-  delBtn.onclick = (e) => {
+  delBtn.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
     sites.splice(index, 1);
     saveSites();
-  };
+  });
 
-  a.appendChild(delBtn);
+  actions.append(paletteBtn, delBtn);
+  a.appendChild(actions);
+  const title = h("div", "tile-title");
+  title.textContent = site.title;
   a.appendChild(title);
   return a;
 }
 
-
-// Отрисовка ОРБИТАЛЬНОЙ СИСТЕМЫ (для кругов)
+/* ============================================================
+   8. ОТРИСОВКА СЕТКИ
+   ============================================================ */
 function renderOrbitSystem(grid, allElements) {
-  const scene = document.createElement("div");
-  scene.className = "orbit-scene";
+  const scene = h("div", "orbit-scene");
 
-  // Первый элемент — центральная звезда/планета
-  const centerEl = allElements.at(0);
+  const centerEl = allElements[0];
   centerEl.classList.add("orbit-center");
   scene.appendChild(centerEl);
 
   const orbitingElements = allElements.slice(1);
   if (orbitingElements.length === 0) {
-    scene.style.width = "160px";
-    scene.style.height = "160px";
+    scene.style.width = "170px";
+    scene.style.height = "170px";
     grid.appendChild(scene);
+    snapToInt(scene);
     return;
   }
 
-  // Вместимость каждой орбиты: 1-я орбита до 6 планет, 2-я до 12, 3-я до 18
   const baseRadius = 155;
   const radiusStep = 118;
+  /* Чётный «запас» под центральную плитку: ширина сцены становится чётной,
+     а значит left:50% даёт целые пиксели */
+  const CHROME = 116;
+
+  /* Сколько колец нужно под это число плиток */
+  let ringsNeeded = 0, ringCap = 0;
+  while (ringCap < orbitingElements.length) { ringsNeeded++; ringCap += ringsNeeded * 6; }
+
+  /* Вписываем кольца в доступную ширину самих размерами. Раньше применялся
+     transform: scale() — он растрирует содержимое в неполном разрешении
+     и размывает плитки (та же болезнь, что была в 3D-режиме). */
+  const avail = grid.clientWidth || 900;
+  let base = baseRadius, step = radiusStep;
+  const maxRadiusNeeded = baseRadius + (ringsNeeded - 1) * radiusStep;
+  let fitK = 1;
+  if (2 * maxRadiusNeeded + CHROME > avail && avail > 0) {
+    fitK = (avail - CHROME) / (2 * maxRadiusNeeded);
+    base = Math.max(70, Math.round(baseRadius * fitK / 2) * 2);
+    step = Math.max(60, Math.round(radiusStep * fitK / 2) * 2);
+  }
 
   let cursor = 0;
   let orbitIndex = 0;
-  let maxRadiusUsed = baseRadius;
+  let maxRadiusUsed = base;
 
   while (cursor < orbitingElements.length) {
     const capacity = (orbitIndex + 1) * 6;
     const ringItems = orbitingElements.slice(cursor, cursor + capacity);
-    const radius = baseRadius + orbitIndex * radiusStep;
+    const radius = base + orbitIndex * step;
     maxRadiusUsed = radius;
 
-    // Рисуем тонкое кольцо орбиты
-    const ring = document.createElement("div");
-    ring.className = "orbit-ring";
-    ring.style.width = (radius * 2) + "px";
-    ring.style.height = (radius * 2) + "px";
+    const ring = h("div", "orbit-ring");
+    ring.style.width = radius * 2 + "px";
+    ring.style.height = radius * 2 + "px";
     scene.appendChild(ring);
 
-    // Расставляем планеты по кругу (начиная сверху: -Math.PI / 2)
     const count = ringItems.length;
     const angleStep = (2 * Math.PI) / count;
-    const startAngle = -Math.PI / 2 + (orbitIndex * 0.35);
+    const startAngle = -Math.PI / 2 + orbitIndex * 0.35;
 
     ringItems.forEach((el, i) => {
       const angle = startAngle + i * angleStep;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-
       el.classList.add("orbit-planet");
-      el.style.left = "calc(50% + " + Math.round(x) + "px)";
-      el.style.top = "calc(50% + " + Math.round(y) + "px)";
+      el.style.left = "calc(50% + " + Math.round(Math.cos(angle) * radius) + "px)";
+      el.style.top = "calc(50% + " + Math.round(Math.sin(angle) * radius) + "px)";
+      if (fitK < 1) {
+        const ps = Math.max(52, Math.round(88 * fitK / 2) * 2);
+        el.style.width = ps + "px";
+        el.style.height = ps + "px";
+        const img = el.querySelector("img, .tile-letter");
+        if (img) {
+          const is = Math.max(18, Math.round(30 * fitK / 2) * 2);
+          img.style.width = is + "px";
+          img.style.height = is + "px";
+        }
+      }
       scene.appendChild(el);
     });
 
@@ -541,201 +802,827 @@ function renderOrbitSystem(grid, allElements) {
     orbitIndex++;
   }
 
-  const totalSize = maxRadiusUsed * 2 + 115;
+  const totalSize = maxRadiusUsed * 2 + CHROME; /* всегда чётное */
   scene.style.width = totalSize + "px";
   scene.style.height = totalSize + "px";
+
+  if (fitK < 1) {
+    const cs = Math.max(56, Math.round(112 * fitK / 2) * 2);
+    centerEl.style.width = cs + "px";
+    centerEl.style.height = cs + "px";
+  }
+
   grid.appendChild(scene);
+  snapToInt(scene);
 }
 
 function renderSites() {
-    const grid = document.getElementById("bookmarks-grid");
-grid.innerHTML = "";
-const allElements = sites.map((site, index) => createSiteTile(site, index));
-const addTile = document.createElement("button");
-addTile.type = "button";
-addTile.className = "tile add-tile";
-addTile.innerHTML = '+Добавить';
-addTile.onclick = openAddModal;
-allElements.push(addTile);
-  // Останавливаем 3D-анимацию, если переключились на другой режим
-  if (typeof stopOrbit3D === "function") {
-    stopOrbit3D();
-  }
+  const grid = document.getElementById("bookmarks-grid");
+  if (!grid || !cfg) return;
 
-  // Если выбран 3D-космос
+  if (typeof stopOrbit3D === "function") stopOrbit3D();
+  grid.innerHTML = "";
+
+  const allElements = sites.map((site, index) => createSiteTile(site, index));
+
+  const addTile = h("button", "tile add-tile");
+  addTile.type = "button";
+  addTile.dataset.key = "__add";
+  addTile.innerHTML = '<span class="add-plus">' + icon("plus", 26) + '</span><span class="add-text">Добавить</span>';
+  addTile.addEventListener("click", openAddModal);
+  allElements.push(addTile);
+
   if (currentShape === "orbit3d" && typeof renderOrbit3D === "function") {
     renderOrbit3D(grid, allElements);
     return;
   }
 
-// Если выбраны круги — включаем орбитальную систему
-if (currentShape === "circle") {
-renderOrbitSystem(grid, allElements);
-return;
+  if (currentShape === "circle") {
+    renderOrbitSystem(grid, allElements);
+    return;
+  }
+
+  /* Квадраты и шестигранники — ряды */
+  const availableWidth = grid.clientWidth || Math.min(window.innerWidth - 40, 860);
+  const tileW = currentShape === "hex" ? 132 : 138;
+  const maxPerRow = Math.max(3, Math.floor(availableWidth / tileW));
+  const isStaggered = currentShape === "hex";
+
+  let cursor = 0;
+  let rowIndex = 0;
+  while (cursor < allElements.length) {
+    const rowLimit = (isStaggered && rowIndex % 2 === 1) ? Math.max(2, maxPerRow - 1) : maxPerRow;
+    const rowEl = h("div", "grid-row");
+    const rowItems = allElements.slice(cursor, cursor + rowLimit);
+    rowItems.forEach(el => rowEl.appendChild(el));
+
+    if (isStaggered && rowItems.length < rowLimit) {
+      for (let i = 0; i < rowLimit - rowItems.length; i++) {
+        const ghost = h("div", "tile ghost");
+        ghost.setAttribute("aria-hidden", "true");
+        rowEl.appendChild(ghost);
+      }
+    }
+    grid.appendChild(rowEl);
+    cursor += rowLimit;
+    rowIndex++;
+  }
 }
-// Для квадратов и шестигранников — ряды
-const availableWidth = Math.min(window.innerWidth - 40, 860);
-const maxPerRow = Math.max(3, Math.floor(availableWidth / 138));
-const isStaggered = (currentShape === "hex");
-let cursor = 0;
-let rowIndex = 0;
-while (cursor < allElements.length) {
-const rowLimit = (isStaggered && rowIndex % 2 === 1)
-? Math.max(2, maxPerRow - 1)
-: maxPerRow;
-const rowEl = document.createElement("div");
-rowEl.className = "grid-row";
-const rowItems = allElements.slice(cursor, cursor + rowLimit);
-rowItems.forEach(el => rowEl.appendChild(el));
-if (isStaggered && rowItems.length < rowLimit) {
-const missingCount = rowLimit - rowItems.length;
-for (let i = 0; i < missingCount; i++) {
-const ghost = document.createElement("div");
-ghost.className = "tile";
-ghost.style.visibility = "hidden";
-ghost.style.pointerEvents = "none";
-rowEl.appendChild(ghost);
-}
-}
-grid.appendChild(rowEl);
-cursor += rowLimit;
-rowIndex++;
-}
-}
+
+let _resizeTimer = null;
 window.addEventListener("resize", () => {
-if (currentShape !== "circle") {
-renderSites();
-}
+  if (_resizeTimer) clearTimeout(_resizeTimer);
+  _resizeTimer = setTimeout(() => {
+    if (draggedIndex !== null) return;
+    renderSites();
+  }, 160);
 });
-// События модального окна
-document.getElementById("cancel-site").onclick = closeAddModal;
+
+/* ============================================================
+   9. МОДАЛКА: СОХРАНЕНИЕ САЙТА
+   ============================================================ */
+document.getElementById("cancel-site").addEventListener("click", closeAddModal);
+
 function handleSaveSite() {
-const titleInput = document.getElementById("site-title");
-const urlInput = document.getElementById("site-url");
-let title = titleInput.value.trim();
-let url = urlInput.value.trim();
-if (!url) return;
-if (!url.startsWith("http://") && !url.startsWith("https://")) {
-url = "https://" + url;
+  const titleInput = document.getElementById("site-title");
+  const urlInput = document.getElementById("site-url");
+  let title = titleInput.value.trim();
+  let url = urlInput.value.trim();
+  if (!url) return;
+  if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+  if (!title) {
+    try { title = new URL(url).hostname.replace("www.", ""); } catch (e) { title = url; }
+  }
+  const site = { id: makeSiteId(), title, url };
+  if (newSiteColor) site.color = newSiteColor;
+  sites.push(site);
+  saveSites();
+  closeAddModal();
+  ensureSiteColors();
 }
-if (!title) {
-try {
-title = new URL(url).hostname.replace("www.", "");
-} catch (e) {
-title = url;
-}
-}
-sites.push({ title, url });
-saveSites();
-closeAddModal();
-}
-document.getElementById("save-site").onclick = handleSaveSite;
-document.getElementById("site-url").addEventListener("keydown", (e) => {
-if (e.key === "Enter") handleSaveSite();
-});
-document.getElementById("site-title").addEventListener("keydown", (e) => {
-if (e.key === "Enter") handleSaveSite();
-});
-// 5. ВЫБОР ФОРМЫ ПЛИТОК
-function applyTileShape(shape) {
-  currentShape = shape;
-  const grid = document.getElementById("bookmarks-grid");
-  grid.classList.remove("shape-square", "shape-circle", "shape-hex", "shape-orbit3d");
-  grid.classList.add("shape-" + shape);
 
-  document.querySelectorAll(".shape-btn").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.shape === shape);
+document.getElementById("save-site").addEventListener("click", handleSaveSite);
+["site-url", "site-title"].forEach(id => {
+  document.getElementById(id).addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); handleSaveSite(); }
   });
+});
 
+document.getElementById("add-modal").addEventListener("click", e => {
+  if (e.target.id === "add-modal") closeAddModal();
+});
+
+/* ============================================================
+   10. ФОРМА ПЛИТОК
+   ============================================================ */
+function applyTileShape(shape) {
+  const valid = ["square", "circle", "hex", "orbit3d"];
+  currentShape = valid.includes(shape) ? shape : "square";
+  cfg.tileShape = currentShape;
+
+  const grid = document.getElementById("bookmarks-grid");
+  if (grid) grid.className = "grid shape-" + currentShape;
+
+  if (drawerRefs.shape) drawerRefs.shape.setValue(currentShape);
   renderSites();
 }
 
 async function saveTileShape(shape) {
-applyTileShape(shape);
-try {
-localStorage.setItem("tile_shape", shape);
-} catch (e) {}
-try {
-if (typeof browser !== "undefined" && browser.storage) {
-await browser.storage.local.set({ tileShape: shape });
+  applyTileShape(shape);
+  saveCfg();
 }
-} catch (e) {}
+
+/* ============================================================
+   11. ЭЛЕМЕНТЫ УПРАВЛЕНИЯ В НАСТРОЙКАХ
+   ============================================================ */
+const drawerRefs = {};
+
+function sectionTitle(text) { return h("div", "sec-title", text); }
+
+/* Сворачиваемая секция настроек (аккордеон) */
+function sectionBlock(id, title) {
+  const sec = h("section", "sec");
+  sec.dataset.section = id;
+
+  const head = h("button", "sec-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", "true");
+  head.innerHTML =
+    '<span class="sec-title">' + title + "</span>" +
+    '<svg class="sec-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"' +
+    ' stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 9l6 6 6-6"/></svg>';
+
+  const bodyEl = h("div", "sec-body");
+  /* Все разделы свёрнуты по умолчанию — раскрываются по клику */
+  const open = !!(cfg.uiSections && cfg.uiSections[id] === true);
+  sec.classList.toggle("closed", !open);
+  head.setAttribute("aria-expanded", String(open));
+
+  head.addEventListener("click", () => {
+    const closed = sec.classList.toggle("closed");
+    head.setAttribute("aria-expanded", String(!closed));
+    cfg.uiSections = cfg.uiSections || {};
+    cfg.uiSections[id] = !closed;
+    saveCfg();
+  });
+
+  sec.append(head, bodyEl);
+  return { sec, body: bodyEl };
 }
-async function loadTileShape() {
-let shape = "square";
-try {
-if (typeof browser !== "undefined" && browser.storage) {
-const data = await browser.storage.local.get("tileShape");
-if (data.tileShape) shape = data.tileShape;
+
+function field(labelText, control, hint) {
+  const f = h("div", "field");
+  if (labelText) f.appendChild(h("div", "field-label", labelText));
+  f.appendChild(control);
+  if (hint) f.appendChild(h("div", "field-hint", hint));
+  return f;
 }
-} catch (e) {}
-if (shape === "square") {
-const saved = localStorage.getItem("tile_shape");
-if (saved) shape = saved;
+
+function segment(options, value, onChange) {
+  const wrap = h("div", "seg");
+  const btns = [];
+  options.forEach(o => {
+    const b = h("button", "seg-btn", o.t);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      btns.forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      onChange(o.v);
+    });
+    btns.push(b);
+    wrap.appendChild(b);
+  });
+  wrap.setValue = v => {
+    btns.forEach((b, i) => b.classList.toggle("active", options[i].v === v));
+  };
+  wrap.setValue(value);
+  return wrap;
 }
-applyTileShape(shape);
+
+function toggleSwitch(value, onChange) {
+  const t = h("button", "switch" + (value ? " on" : ""));
+  t.type = "button";
+  t.setAttribute("role", "switch");
+  t.setAttribute("aria-checked", String(!!value));
+  t.addEventListener("click", () => {
+    const on = !t.classList.contains("on");
+    t.classList.toggle("on", on);
+    t.setAttribute("aria-checked", String(on));
+    onChange(on);
+  });
+  t.setValue = v => {
+    t.classList.toggle("on", !!v);
+    t.setAttribute("aria-checked", String(!!v));
+  };
+  return t;
 }
-document.querySelectorAll(".shape-btn").forEach(btn => {
-btn.onclick = () => saveTileShape(btn.dataset.shape);
-});
-// 6. НАСТРОЙКА ФОНА СТРАНИЦЫ
-async function loadBackground() {
-try {
-if (typeof browser !== "undefined" && browser.storage) {
-const data = await browser.storage.local.get("customBg");
-if (data.customBg) {
-applyBackground(data.customBg);
-return;
+
+function swatches(colors, value, onChange, perRow) {
+  const wrap = h("div", "swatches" + (perRow ? " cols-" + perRow : ""));
+  const btns = [];
+  colors.forEach(c => {
+    const b = h("button", "swatch");
+    b.type = "button";
+    b.style.background = c;
+    b.title = c;
+    b.setAttribute("aria-label", "Цвет " + c);
+    b.addEventListener("click", () => {
+      btns.forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      onChange(c);
+    });
+    btns.push(b);
+    wrap.appendChild(b);
+  });
+  wrap.setValue = v => {
+    const n = normHex(v);
+    btns.forEach((b, i) => b.classList.toggle("active", !!n && normHex(colors[i]) === n));
+  };
+  wrap.setValue(value);
+  return wrap;
 }
+
+function colorWell(label, value, onChange) {
+  const wrap = h("button", "color-well");
+  wrap.type = "button";
+  const chip = h("span", "chip");
+  const text = h("span", "cw-label", label);
+  const hexLabel = h("span", "cw-hex", "");
+  const input = document.createElement("input");
+  input.type = "color";
+  input.className = "hidden-input";
+  input.value = normHex(value) || "#6c8cff";
+
+  wrap.append(chip, text, hexLabel, input);
+  wrap.addEventListener("click", e => {
+    if (e.target !== input) input.click();
+  });
+  input.addEventListener("input", () => {
+    wrap.setValue(input.value);
+    onChange(input.value);
+  });
+  wrap.setValue = v => {
+    const n = normHex(v);
+    chip.style.setProperty("--c", n || "transparent");
+    hexLabel.textContent = n || "—";
+    if (n) input.value = n;
+  };
+  wrap.setValue(value);
+  return wrap;
 }
-} catch (e) {}
-const savedBg = localStorage.getItem("custom_bg");
-if (savedBg) applyBackground(savedBg);
+
+function actionButton(s) {
+  const b = h("button", "btn btn-ghost btn-block", icon(s.icon || "refresh", 15) + "<span>" + s.label + "</span>");
+  b.type = "button";
+  b.addEventListener("click", () => runAction(s.act));
+  return b;
 }
-function applyBackground(bgValue) {
-if (bgValue.startsWith("data:image")) {
-document.body.style.background = 'url("' + bgValue + '") center / cover no-repeat fixed';
-} else {
-document.body.style.background = bgValue;
+
+/* Зона загрузки изображения фона (кнопка + перетаскивание) */
+function fileZone() {
+  const wrap = h("div", "file-wrap");
+  const value = cfg.bg;
+
+  if (value && /^data:image|^blob:|^https?:/i.test(value)) {
+    const prev = h("div", "filepreview");
+    const img = document.createElement("img");
+    img.src = value;
+    img.alt = "Предпросмотр фона";
+    const info = h("div", "fp-info");
+    info.appendChild(h("div", "fp-name", cfg.bgName || "Своё изображение"));
+    info.appendChild(h("div", "fp-hint", "Изображение фона"));
+    const remove = h("button", "btn btn-ghost", icon("trash", 14) + "<span>Убрать</span>");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      cfg.bg = "";
+      cfg.bgName = "";
+      saveCfg(true);
+      applyBackground();
+      refreshBgSection();
+      toast("Фон сброшен на тему по умолчанию");
+    });
+    prev.append(img, info, remove);
+    wrap.appendChild(prev);
+    return wrap;
+  }
+
+  const zone = h("label", "filezone");
+  zone.innerHTML = icon("upload", 22) + "<span><b>Выберите изображение</b><br>или перетащите файл сюда</span>";
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.className = "hidden-input";
+  zone.appendChild(input);
+
+  input.addEventListener("change", () => {
+    const f = input.files && input.files[0];
+    input.value = "";
+    if (f) pickBackgroundImage(f);
+  });
+  zone.addEventListener("dragover", e => { e.preventDefault(); zone.classList.add("drag"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("drag"));
+  zone.addEventListener("drop", e => {
+    e.preventDefault();
+    zone.classList.remove("drag");
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && f.type.indexOf("image/") === 0) pickBackgroundImage(f);
+  });
+
+  wrap.appendChild(zone);
+  return wrap;
 }
+
+/* Оптимизация картинки перед сохранением (иначе не влезет в storage) */
+async function fileToDataUrl(file) {
+  if (file.size <= 400 * 1024) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(url, 15000);
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no ctx");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
-async function saveBackground(bgValue) {
-applyBackground(bgValue);
-try {
-if (typeof browser !== "undefined" && browser.storage) {
-await browser.storage.local.set({ customBg: bgValue });
+
+async function pickBackgroundImage(file) {
+  if (!file || file.type.indexOf("image/") !== 0) {
+    toast("Нужен файл изображения");
+    return;
+  }
+  toast("Обрабатываем изображение…");
+  try {
+    const data = await fileToDataUrl(file);
+    cfg.bg = data;
+    cfg.bgName = file.name;
+    saveCfg(true);
+    applyBackground();
+    refreshBgSection();
+    toast("Фон обновлён");
+  } catch (e) {
+    toast("Не удалось загрузить изображение");
+  }
 }
-} catch (e) {}
-if (!bgValue.startsWith("data:image")) {
-try {
-localStorage.setItem("custom_bg", bgValue);
-} catch (e) {}
+
+/* Поиск города (Open-Meteo geocoding, без ключа) */
+function buildCityControl() {
+  const w = cfg.widgets.weather;
+  const wrap = h("div", "city-ctl");
+  const row = h("div", "city-row");
+  const input = h("input", "input");
+  input.type = "text";
+  input.placeholder = "Например, Казань";
+  input.value = w.city || "";
+  input.setAttribute("aria-label", "Город");
+
+  const btn = h("button", "btn btn-ghost", "Найти");
+  btn.type = "button";
+
+  const results = h("div", "city-results");
+  const status = h("div", "field-hint",
+    w.city ? "Сейчас: <b>" + w.city + "</b>" : "Введите название и выберите из списка");
+
+  async function search() {
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    btn.disabled = true;
+    btn.textContent = "…";
+    results.innerHTML = "";
+    try {
+      const res = await fetch(
+        "https://geocoding-api.open-meteo.com/v1/search?count=6&language=ru&format=json&name=" + encodeURIComponent(q)
+      );
+      const j = await res.json();
+      const list = (j.results || []).slice(0, 6);
+      if (!list.length) { status.textContent = "Ничего не найдено"; return; }
+      list.forEach(item => {
+        const label = [item.name, item.admin1, item.country].filter(Boolean).slice(0, 3).join(", ");
+        const b = h("button", "city-item", label);
+        b.type = "button";
+        b.addEventListener("click", () => {
+          w.city = item.name;
+          w.lat = Number(item.latitude.toFixed(4));
+          w.lon = Number(item.longitude.toFixed(4));
+          w.data = null;
+          w.fetchedAt = 0;
+          saveCfg(true);
+          results.innerHTML = "";
+          status.innerHTML = "Сохранено: <b>" + label + "</b>";
+          fetchWeather().then(() => rerenderWidget("weather"));
+        });
+        results.appendChild(b);
+      });
+      status.textContent = "Выберите из списка:";
+    } catch (e) {
+      status.textContent = "Сервис недоступен — проверьте подключение";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Найти";
+    }
+  }
+
+  btn.addEventListener("click", search);
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); search(); }
+  });
+
+  row.append(input, btn);
+  wrap.append(row, status, results);
+  return wrap;
 }
+
+/* ============================================================
+   12. ПАНЕЛЬ НАСТРОЕК
+   ============================================================ */
+function bgSection(container) {
+  container.innerHTML = "";
+  container.appendChild(field("Готовые темы", drawerRefs.presets =
+    swatches(BG_PRESETS.map(p => p.value), cfg.bg, v => {
+      cfg.bg = v;
+      cfg.bgName = "";
+      saveCfg(true);
+      applyBackground();
+      syncDrawer();
+    }, 4)));
+  drawerRefs.presets.querySelectorAll(".swatch").forEach((b, i) => {
+    b.title = BG_PRESETS[i].name;
+    b.setAttribute("aria-label", BG_PRESETS[i].name);
+  });
+
+  container.appendChild(field("Свой цвет", drawerRefs.bgWell = colorWell(
+    "Выбрать цвет фона",
+    isColorValue(cfg.bg) ? cfg.bg : "",
+    v => { cfg.bg = v; cfg.bgName = ""; saveCfg(true); applyBackground(); syncDrawer(); }
+  )));
+
+  container.appendChild(field("Изображение", fileZone()));
+
+  const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>Сбросить фон</span>");
+  reset.type = "button";
+  reset.addEventListener("click", () => {
+    cfg.bg = "";
+    cfg.bgName = "";
+    saveCfg(true);
+    applyBackground();
+    refreshBgSection();
+    toast("Фон сброшен");
+  });
+  container.appendChild(reset);
 }
-const settingsPanel = document.getElementById("settings-panel");
-document.getElementById("settings-btn").onclick = () => {
-settingsPanel.classList.toggle("hidden");
-};
-document.getElementById("close-settings").onclick = () => {
-settingsPanel.classList.add("hidden");
-};
-document.querySelectorAll(".preset").forEach(btn => {
-btn.onclick = () => saveBackground(btn.dataset.bg);
-});
-document.getElementById("bg-color").oninput = (e) => {
-saveBackground(e.target.value);
-};
-document.getElementById("bg-file").onchange = (e) => {
-const file = e.target.files.item(0);
-if (!file) return;
-const reader = new FileReader();
-reader.onload = () => {
-saveBackground(reader.result);
-};
-reader.readAsDataURL(file);
-};
-// Инициализация
-initSearchEngines();
-loadTileShape();
-loadBackground();
-loadSites();
+
+function refreshBgSection() {
+  const box = document.getElementById("bg-section");
+  if (box) bgSection(box);
+  syncDrawer();
+}
+
+function tileColorSection(container) {
+  container.innerHTML = "";
+
+  container.appendChild(field("Цвет", drawerRefs.tileMode = segment(
+    [{ v: "auto", t: "Цвет сайта" }, { v: "custom", t: "Свой цвет" }],
+    cfg.tileColorMode,
+    v => { cfg.tileColorMode = v; saveCfg(true); renderSites(); tileColorSection(container); syncDrawer(); }
+  ), "Авто — фирменный цвет сайта из его иконки"));
+
+  if (cfg.tileColorMode === "custom") {
+    container.appendChild(field("Цвет плиток", drawerRefs.tileSw = swatches(
+      TILE_COLOR_PRESETS, cfg.tileColor,
+      v => { cfg.tileColor = v; saveCfg(true); renderSites(); syncDrawer(); }, 6
+    )));
+    container.appendChild(drawerRefs.tileWell = colorWell(
+      "Свой цвет", cfg.tileColor,
+      v => { cfg.tileColor = normHex(v) || cfg.tileColor; saveCfg(true); renderSites(); syncDrawer(); }
+    ));
+  } else {
+    const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>Сбросить определённые цвета</span>");
+    reset.type = "button";
+    reset.addEventListener("click", () => {
+      cfg.siteColors = {};
+      Object.keys(colorFailures).forEach(k => delete colorFailures[k]);
+      saveCfg(true);
+      renderSites();
+      ensureSiteColors();
+      toast("Цвета сайтов будут определены заново");
+    });
+    container.appendChild(reset);
+  }
+}
+
+function buildWidgetSettings(def) {
+  const wcfg = cfg.widgets[def.id];
+  const frag = document.createDocumentFragment();
+
+  def.settings.forEach(s => {
+    if (s.type === "toggle") {
+      frag.appendChild(field(s.label, toggleSwitch(!!wcfg[s.key], v => {
+        wcfg[s.key] = v;
+        saveCfg(true);
+        onWidgetSetting(def.id, s.key, v);
+      })));
+    } else if (s.type === "segment") {
+      frag.appendChild(field(s.label, segment(s.options, wcfg[s.key], v => {
+        wcfg[s.key] = v;
+        saveCfg(true);
+        onWidgetSetting(def.id, s.key, v);
+      })));
+    } else if (s.type === "city") {
+      frag.appendChild(field(s.label, buildCityControl()));
+    } else if (s.type === "action") {
+      frag.appendChild(actionButton(s));
+    }
+  });
+
+  return frag;
+}
+
+function onWidgetSetting(id, key, value) {
+  if (id === "clock") rerenderWidget("clock");
+  else if (id === "calendar") { _calState.offset = 0; rerenderWidget("calendar"); }
+  else if (id === "notes") { /* текст хранится в обработчиках */ }
+  else if (id === "weather") {
+    if (key === "units") {
+      cfg.widgets.weather.data = null;
+      cfg.widgets.weather.fetchedAt = 0;
+      saveCfg(true);
+      fetchWeather();
+    }
+    rerenderWidget("weather");
+  } else if (id === "timer") {
+    if (key === "minutes") {
+      _timerState.running = false;
+      _timerState.left = timerTotalSec(cfg.widgets.timer);
+      _timerState.total = _timerState.left;
+    }
+    rerenderWidget("timer");
+  } else if (id === "quote") {
+    _quoteState.lastAt = Date.now();
+    rerenderWidget("quote");
+  }
+}
+
+function buildDrawer() {
+  const body = document.getElementById("drawer-body");
+  if (!body || !cfg) return;
+  body.innerHTML = "";
+  for (const k of Object.keys(drawerRefs)) delete drawerRefs[k];
+
+  /* --- Внешний вид --- */
+  const sLook = sectionBlock("appearance", "Внешний вид");
+  body.appendChild(sLook.sec);
+  sLook.body.appendChild(field("Тема интерфейса", drawerRefs.theme = segment(
+    [{ v: "dark", t: "Тёмная" }, { v: "light", t: "Светлая" }, { v: "glass", t: "Стекло" }],
+    cfg.theme,
+    v => { cfg.theme = v; saveCfg(true); applyTheme(); }
+  ), "Влияет на панели, виджеты и эту панель настроек"));
+
+  const accentField = h("div", "field");
+  accentField.appendChild(h("div", "field-label", "Акцентный цвет"));
+  const accentSw = swatches(ACCENT_PRESETS, cfg.accent, v => setAccent(v), 5);
+  const accentWell = colorWell("Свой цвет", cfg.accent, v => setAccent(v));
+  accentField.append(accentSw, accentWell);
+  drawerRefs.accentSw = accentSw;
+  drawerRefs.accentWell = accentWell;
+  sLook.body.appendChild(accentField);
+
+  function setAccent(v) {
+    const n = normHex(v);
+    if (!n) return;
+    cfg.accent = n;
+    saveCfg(true);
+    applyTheme();
+    syncDrawer();
+  }
+
+  /* --- Фон --- */
+  const sBg = sectionBlock("bg", "Фон страницы");
+  body.appendChild(sBg.sec);
+  const bgBox = h("div", "stack");
+  bgBox.id = "bg-section";
+  sBg.body.appendChild(bgBox);
+  bgSection(bgBox);
+
+  /* --- Плитки --- */
+  const sTiles = sectionBlock("tiles", "Плитки");
+  body.appendChild(sTiles.sec);
+  sTiles.body.appendChild(field("Форма", drawerRefs.shape = segment(
+    [{ v: "square", t: "Квадраты" }, { v: "circle", t: "Орбиты" },
+     { v: "hex", t: "Соты" }, { v: "orbit3d", t: "Космос 3D" }],
+    cfg.tileShape,
+    v => saveTileShape(v)
+  )));
+  const tileBox = h("div", "stack");
+  tileBox.id = "tile-color-section";
+  sTiles.body.appendChild(tileBox);
+  tileColorSection(tileBox);
+
+  /* --- Виджеты --- */
+  const sW = sectionBlock("widgets", "Виджеты");
+  body.appendChild(sW.sec);
+  sW.body.appendChild(field("Расположение", drawerRefs.rail = segment(
+    [{ v: "column", t: "Колонка" }, { v: "grid", t: "Сетка 2×" }],
+    cfg.railLayout || "column",
+    v => { cfg.railLayout = v; saveCfg(true); applyRailLayout(); }
+  ), "Часы и погода живут над поиском; остальные виджеты — справа: сеткой 2× или колонкой"));
+
+  const widgetList = h("div", "widget-settings");
+  WIDGETS.forEach(def => {
+    const w = cfg.widgets[def.id];
+    if (!w) return;
+
+    const card = h("div", "wset");
+    card.dataset.widget = def.id;
+    const head = h("div", "wset-head");
+    head.innerHTML = '<span class="w-icon">' + icon(def.icon, 16) + '</span><span class="wset-name">' + def.name + "</span>";
+    const tgl = toggleSwitch(!!w.on, on => {
+      w.on = on;
+      saveCfg(true);
+      renderWidgets();
+      bodyEl.classList.toggle("hidden", !on);
+    });
+    head.appendChild(tgl);
+    card.appendChild(head);
+
+    const bodyEl = h("div", "wset-body");
+    bodyEl.classList.toggle("hidden", !w.on);
+    bodyEl.appendChild(buildWidgetSettings(def));
+    card.appendChild(bodyEl);
+    widgetList.appendChild(card);
+  });
+  sW.body.appendChild(widgetList);
+
+  /* --- О проекте --- */
+  const sAbout = sectionBlock("about", "О проекте");
+  body.appendChild(sAbout.sec);
+  sAbout.body.appendChild(h("div", "field-hint about",
+    "OrbitTab " + APP_VERSION + " — новая вкладка с виджетами, авто-цветом плиток и4 режимами сетки."));
+
+  const resetAll = h("button", "btn btn-ghost btn-block", icon("trash", 15) + "<span>Сбросить все настройки</span>");
+  resetAll.type = "button";
+  resetAll.addEventListener("click", () => {
+    if (!confirm("Сбросить все настройки OrbitTab? Закладки останутся.")) return;
+    cfg = cloneDefaults();
+    saveCfg(true);
+    applyTheme();
+    applyRailLayout();
+    buildDrawer();
+    renderWidgets();
+    renderSites();
+    ensureSiteColors();
+    toast("Настройки сброшены");
+  });
+  sAbout.body.appendChild(resetAll);
+}
+
+/* Расположение виджетов: колонка или сетка 2× */
+function applyRailLayout() {
+  const rail = document.getElementById("widget-rail");
+  if (rail) rail.classList.toggle("layout-grid", (cfg.railLayout || "column") === "grid");
+}
+
+/* Синхронизация элементов управления с текущим cfg */
+function syncDrawer() {
+  const r = drawerRefs;
+  if (r.theme) r.theme.setValue(cfg.theme);
+  if (r.accentSw) r.accentSw.setValue(cfg.accent);
+  if (r.accentWell) r.accentWell.setValue(cfg.accent);
+  if (r.presets) r.presets.setValue(cfg.bg);
+  if (r.bgWell) r.bgWell.setValue(isColorValue(cfg.bg) ? cfg.bg : "");
+  if (r.shape) r.shape.setValue(cfg.tileShape);
+  if (r.tileMode) r.tileMode.setValue(cfg.tileColorMode);
+  if (r.tileSw) r.tileSw.setValue(cfg.tileColor);
+  if (r.tileWell) r.tileWell.setValue(cfg.tileColor);
+  if (r.rail) r.rail.setValue(cfg.railLayout || "column");
+}
+
+/* Открытие панели с автоскроллом к нужной секции */
+function openDrawer(scrollTo) {
+  const panel = document.getElementById("settings-panel");
+  const backdrop = document.getElementById("drawer-backdrop");
+  panel.classList.add("open");
+  backdrop.classList.add("open");
+  document.body.classList.add("drawer-open");
+  panel.setAttribute("aria-hidden", "false");
+  scheduleOrbit3dFit();
+  if (scrollTo) {
+    setTimeout(() => {
+      const card = panel.querySelector('.widget-settings .wset[data-widget="' + scrollTo + '"]');
+      if (!card) return;
+      /* Разделы свёрнуты по умолчанию — раскрываем нужный перед прокруткой */
+      const sec = card.closest(".sec");
+      if (sec && sec.classList.contains("closed")) {
+        sec.classList.remove("closed");
+        const head = sec.querySelector(".sec-head");
+        if (head) head.setAttribute("aria-expanded", "true");
+        cfg.uiSections = cfg.uiSections || {};
+        cfg.uiSections[sec.dataset.section] = true;
+        saveCfg();
+      }
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 220);
+  }
+}
+
+function closeDrawer() {
+  const panel = document.getElementById("settings-panel");
+  document.getElementById("drawer-backdrop").classList.remove("open");
+  panel.classList.remove("open");
+  document.body.classList.remove("drawer-open");
+  panel.setAttribute("aria-hidden", "true");
+  scheduleOrbit3dFit();
+}
+
+/* Ширина колонки меняется при открытии панели — пересобираем 3D-сцену */
+let _orbitFitTimer = null;
+function scheduleOrbit3dFit() {
+  if (!cfg || cfg.tileShape !== "orbit3d") return;
+  clearTimeout(_orbitFitTimer);
+  _orbitFitTimer = setTimeout(() => { try { renderSites(); } catch (e) {} }, 430);
+}
+
+function runAction(act) {
+  if (act === "weather-geo") {
+    if (!navigator.geolocation) { toast("Геолокация не поддерживается"); return; }
+    toast("Запрашиваем местоположение…");
+    navigator.geolocation.getCurrentPosition(pos => {
+      const w = cfg.widgets.weather;
+      w.lat = Number(pos.coords.latitude.toFixed(4));
+      w.lon = Number(pos.coords.longitude.toFixed(4));
+      w.city = "Моё местоположение";
+      w.data = null;
+      w.fetchedAt = 0;
+      saveCfg(true);
+      buildDrawer();
+      fetchWeather().then(() => rerenderWidget("weather"));
+    }, () => toast("Доступ к геолокации запрещён"), { timeout: 10000 });
+    return;
+  }
+  if (act === "notes-clear") {
+    cfg.widgets.notes.text = "";
+    saveCfg(true);
+    rerenderWidget("notes");
+    toast("Заметки очищены");
+    return;
+  }
+}
+
+/* ============================================================
+   13. ОБОЛОЧКА И ИНИЦИАЛИЗАЦИЯ
+   ============================================================ */
+function bindShell() {
+  const panel = document.getElementById("settings-panel");
+  document.getElementById("settings-btn").addEventListener("click", () => {
+    if (panel.classList.contains("open")) closeDrawer();
+    else openDrawer();
+  });
+  document.getElementById("close-settings").addEventListener("click", closeDrawer);
+  document.getElementById("drawer-backdrop").addEventListener("click", closeDrawer);
+
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    closeTilePalette();
+    const modal = document.getElementById("add-modal");
+    if (modal && !modal.classList.contains("hidden")) closeAddModal();
+    else if (panel.classList.contains("open")) closeDrawer();
+  });
+}
+
+(async function init() {
+  try {
+    await loadCfg();
+  } catch (e) {
+    cfg = cloneDefaults();
+  }
+
+  applyTheme();
+  bindShell();
+  applyRailLayout();
+  buildDrawer();
+
+  try { await initSearchEngines(); } catch (e) {}
+  try { await loadSites(); } catch (e) { sites = normalizeSites(defaultSites); renderSites(); }
+
+  applyTileShape(cfg.tileShape);
+  renderWidgets();
+  startWidgetTicker();
+  initWeather();
+  ensureSiteColors();
+})();
+
+
+

@@ -21,6 +21,8 @@ function renderOrbit3D(grid, allElements) {
   let hoveredPlanet = null;
   let draggedPlanet = null;
   let dropTargetPlanet = null;
+  const planes = [];
+  const activePlanets = [];
 
   // 1. Центральная звезда (первый элемент)
   const centerEl = allElements.at(0);
@@ -31,7 +33,20 @@ function renderOrbit3D(grid, allElements) {
   const planets = allElements.slice(1);
   if (planets.length === 0) {
     grid.appendChild(scene);
+    snapToInt(scene);
+    snapSpaceCenter();
     return;
+  }
+
+  /* Центрируем по целым пикселям: left:50% от нечётной ширины даёт
+     полупиксель, на котором раструются текст и иконки (размытость) */
+  function snapSpaceCenter() {
+    const cx = Math.round(space.clientWidth / 2);
+    const cy = Math.round(space.clientHeight / 2);
+    centerEl.style.left = cx + "px";
+    centerEl.style.top = cy + "px";
+    planes.forEach(pl => { pl.style.left = cx + "px"; pl.style.top = cy + "px"; });
+    activePlanets.forEach(p => { p.el.style.left = cx + "px"; p.el.style.top = cy + "px"; });
   }
 
   // Настройки наклонных орбит
@@ -42,7 +57,19 @@ function renderOrbit3D(grid, allElements) {
     { rx: 56, ry: 22,  radius: 425, speed: -0.0016 }
   ];
 
-  const activePlanets = [];
+  // Вписываем сцену в доступную ширину через сами размеры орбит.
+  // Раньше применялся CSS transform: scale() — он размывает кнопки
+  // и смещает сцену в зависимости от разрешения экрана.
+  let ringsNeeded = 0, capacityTotal = 0;
+  while (capacityTotal < planets.length) { ringsNeeded++; capacityTotal += ringsNeeded * 5; }
+  ringsNeeded = Math.max(1, ringsNeeded);
+
+  const lastRingIdx = Math.min(ringsNeeded - 1, orbitConfigs.length - 1);
+  const availW = grid.clientWidth || 900;
+  const fitK = Math.max(0.5, Math.min(1, (availW - 150) / (2 * orbitConfigs[lastRingIdx].radius)));
+  if (fitK < 1) orbitConfigs.forEach(c => { c.radius = Math.round(c.radius * fitK); });
+  const sizeK = Math.max(0.75, fitK);
+
   let cursor = 0;
   let orbitIdx = 0;
 
@@ -63,6 +90,7 @@ function renderOrbit3D(grid, allElements) {
     ringVisual.className = "orbit3d-ring";
     plane.appendChild(ringVisual);
     space.appendChild(plane);
+    planes.push(plane);
 
     // Индивидуальное состояние паузы для текущей орбиты
     const orbitState = { isPaused: false };
@@ -79,7 +107,10 @@ function renderOrbit3D(grid, allElements) {
 
     ringItems.forEach((el, i) => {
       const sizeSeed = ((orbitIdx * 7 + i * 13) % 26);
-      const size = el.classList.contains("add-tile") ? 78 : (70 + sizeSeed);
+      /* Чётный размер: translate(-50%) даёт целые пиксели — текст и кнопки
+         рендерятся резко, без подпиксельного размытия */
+      let size = Math.round((el.classList.contains("add-tile") ? 78 : (70 + sizeSeed)) * sizeK);
+      if (size % 2) size++;
 
       el.classList.add("orbit3d-planet", "sphere-3d");
       el.style.width = size + "px";
@@ -98,7 +129,9 @@ function renderOrbit3D(grid, allElements) {
         cosX,
         sinX,
         cosY,
-        sinY
+        sinY,
+        baseSize: size,
+        lastSize: size
       };
 
       // Останавливаем только орбиту этой планеты при наведении или нажатии
@@ -134,8 +167,8 @@ function renderOrbit3D(grid, allElements) {
             }
             if (isDragging) {
               const rect = space.getBoundingClientRect();
-              planetObj.dragX = ev.clientX - (rect.left + rect.width / 2);
-              planetObj.dragY = ev.clientY - (rect.top + rect.height / 2);
+              planetObj.dragX = ev.clientX - (rect.left + Math.round(rect.width / 2));
+              planetObj.dragY = ev.clientY - (rect.top + Math.round(rect.height / 2));
 
               dropTargetPlanet = null;
               activePlanets.forEach(other => {
@@ -189,18 +222,35 @@ function renderOrbit3D(grid, allElements) {
     orbitIdx++;
   }
 
-  const maxRadius = orbitConfigs.at(Math.min(orbitIdx - 1, orbitConfigs.length - 1)).radius;
-  scene.style.height = Math.max(460, Math.round(maxRadius * 1.15 + 150)) + "px";
+  const maxRadius = orbitConfigs[Math.min(orbitIdx - 1, orbitConfigs.length - 1)].radius;
+  const sceneH = Math.max(340, Math.round(maxRadius * 1.15 + 150));
+  scene.style.height = sceneH + "px";
 
   grid.appendChild(scene);
+  snapToInt(scene);
+  snapSpaceCenter();
 
   const perspective = 1100;
 
   // Анимационный цикл
   function animate() {
     activePlanets.forEach(p => {
-        if (draggedPlanet === p) {
-        p.el.style.transform = `translate(calc(-50% + ${p.dragX}px), calc(-50% + ${p.dragY}px)) scale(1.2)`;
+      /* Глубина передаётся размером, а не transform: scale() —
+         масштабирование растрирует содержимое в неполном разрешении
+         и размывает кнопки/текст. Позиции округляются до целых пикселей. */
+      const isHovered = (hoveredPlanet === p);
+      const depth = (draggedPlanet === p) ? 1.2 : (isHovered ? 1.22 : (p.depth || 1));
+      let size = Math.max(28, Math.round(p.baseSize * depth));
+      if (size % 2) size++;
+      if (size !== p.lastSize) {
+        p.el.style.width = size + "px";
+        p.el.style.height = size + "px";
+        p.lastSize = size;
+      }
+
+      if (draggedPlanet === p) {
+        p.el.style.transform =
+          `translate(calc(-50% + ${Math.round(p.dragX || 0)}px), calc(-50% + ${Math.round(p.dragY || 0)}px))`;
         p.el.style.zIndex = "100";
         return;
       }
@@ -223,16 +273,12 @@ function renderOrbit3D(grid, allElements) {
       const screenX = x2 * perspScale;
       const screenY = y1 * perspScale;
 
+      p.depth = perspScale;
       p.lastX = screenX;
       p.lastY = screenY;
 
-
-      const isHovered = (hoveredPlanet === p);
-      const scale = isHovered ? 1.22 : perspScale;
-
       p.el.style.transform =
-        `translate(calc(-50% + ${screenX.toFixed(1)}px), calc(-50% + ${screenY.toFixed(1)}px)) ` +
-        `scale(${scale.toFixed(3)})`;
+        `translate(calc(-50% + ${Math.round(screenX)}px), calc(-50% + ${Math.round(screenY)}px))`;
 
       if (isHovered) {
         p.el.style.zIndex = "60";

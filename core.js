@@ -13,7 +13,7 @@ const LS = {
 };
 
 const CFG_KEY = "orbitCfg";
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 
 const DEFAULT_CFG = {
   version: 2,
@@ -25,15 +25,18 @@ const DEFAULT_CFG = {
   tileColorMode: "auto",
   tileColor: "#4f7cff",
   siteColors: {},
-  railLayout: "grid",
+  /* "column" — все рельс-виджеты справа; "split" — по сторонам (w.side) */
+  railLayout: "split",
+  /* Порядок виджетов в настройках и внутри рельсов */
+  widgetOrder: ["clock", "calendar", "weather", "notes", "calc", "timer"],
   uiSections: {},
   widgets: {
     clock:    { on: true, mode: "digital", h24: true, seconds: true, showDate: true },
-    calendar: { on: true, weekStart: 1 },
+    calendar: { on: true, weekStart: 1, side: "left" },
     weather:  { on: true, city: "", lat: null, lon: null, units: "c", refreshMin: 30, data: null, fetchedAt: 0 },
-    notes:    { on: true, autosave: true, text: "" },
-    quote:    { on: true, autoMin: 0, index: 0 },
-    timer:    { on: false, minutes: 25, sound: true },
+    notes:    { on: true, autosave: true, text: "", side: "right" },
+    calc:     { on: true, prec: 0, expr: "", side: "left" },
+    timer:    { on: false, totalSec: 1500, sound: true, side: "right" },
   },
 };
 
@@ -86,6 +89,27 @@ async function loadCfg() {
     if (b) cfg.bg = b;
   }
   if (!cfg.siteColors || typeof cfg.siteColors !== "object") cfg.siteColors = {};
+
+  // Миграция: старые значения раскладки виджетов (была «сетка 2×»)
+  if (cfg.railLayout === "grid") cfg.railLayout = "column";
+  else if (cfg.railLayout !== "column" && cfg.railLayout !== "split") cfg.railLayout = "split";
+
+  // Миграция: порядок виджетов — полный список из дефолтов
+  const wIds = Object.keys(DEFAULT_CFG.widgets);
+  if (!Array.isArray(cfg.widgetOrder)) cfg.widgetOrder = [];
+  /* Цитата заменена калькулятором — сохраняем позицию в порядке */
+  cfg.widgetOrder = [...new Set(cfg.widgetOrder.map(x => (x === "quote" ? "calc" : x))
+    .filter(x => wIds.includes(x)))];
+  wIds.forEach(id => { if (!cfg.widgetOrder.includes(id)) cfg.widgetOrder.push(id); });
+  /* Настройки удалённых виджетов (quote) убираем */
+  Object.keys(cfg.widgets || {}).forEach(k => { if (!wIds.includes(k)) delete cfg.widgets[k]; });
+
+  // Миграция: таймер «минуты» → «секунды точно»
+  const tw = stored && stored.widgets && stored.widgets.timer;
+  if (tw && typeof tw.totalSec !== "number" && typeof tw.minutes === "number") {
+    cfg.widgets.timer.totalSec = clamp(tw.minutes, 1, 99 * 60) * 60;
+  }
+
   trimSiteColors();
   return cfg;
 }
@@ -129,6 +153,24 @@ function snapToInt(el) {
   const dy = Math.round(r.y) - r.y;
   if (dx || dy) el.style.transform = "translate(" + dx + "px, " + dy + "px)";
   else el.style.transform = "";
+}
+
+/* Дробная позиция блока — вертикальное центрирование по нечётной высоте,
+   padding при открытой панели настроек — растрирует текст и иконки в
+   полупикселе. Выравниваем блоки страницы, от которых зависит положение
+   плиток и рельсов. */
+const PAGE_SNAP_SELECTORS = ["#bookmarks-grid", ".hero", "#search-form", "#widget-rail", "#widget-rail-left"];
+function snapPageLayout() {
+  PAGE_SNAP_SELECTORS.forEach(sel => {
+    const el = document.querySelector(sel);
+    if (el) snapToInt(el);
+  });
+  /* Сцены выравниваем после блоков страницы — их отсчёт зависит от них */
+  const grid = document.getElementById("bookmarks-grid");
+  if (grid) {
+    snapToInt(grid.querySelector(".orbit3d-scene"));
+    snapToInt(grid.querySelector(".orbit-scene"));
+  }
 }
 
 function normHex(value) {
@@ -258,7 +300,7 @@ const ICONS = {
   calendar: '<rect x="3.5" y="5.2" width="17" height="15.3" rx="2.6"/><path d="M3.5 9.8h17M8.2 3.2v3.6M15.8 3.2v3.6"/>',
   weather: '<path d="M7.2 18.5h9.6a4.1 4.1 0 000-8.2 5.6 5.6 0 00-10.7 1.4 3.4 3.4 0 001.1 6.8z"/><path d="M8.6 5.2l.7 1.5M4.4 8.4l1.5.6M14.6 4.6l-.7 1.5M17.9 7.9l-1.4.7"/>',
   notes: '<rect x="4.6" y="3.4" width="14.8" height="17.2" rx="2.6"/><path d="M8.2 8.2h7.6M8.2 12h7.6M8.2 15.8h4.8"/>',
-  quote: '<path d="M5.2 15.4V11.6c0-3 1.7-5.3 4.5-6.3l.7 1.6c-1.6 1-2.7 2.4-2.9 4.1h2.4v4.4H5.2zM13.4 15.4V11.6c0-3 1.7-5.3 4.5-6.3l.7 1.6c-1.6 1-2.7 2.4-2.9 4.1h2.4v4.4h-4.7z" fill="currentColor" stroke="none"/>',
+  calc: '<rect x="5" y="3.4" width="14" height="17.2" rx="2.6"/><rect x="7.7" y="6.2" width="8.6" height="3.4" rx="1.2"/><circle cx="8.7" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="15.3" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="8.7" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.3" cy="16.8" r="1" fill="currentColor" stroke="none"/>',
   timer: '<circle cx="12" cy="13.6" r="7.4"/><path d="M12 9.8v3.8l2.6 1.6M9.4 2.6h5.2M12 2.6v3.6"/>',
   upload: '<path d="M12 16.2V4.4M7.6 8.8L12 4.4l4.4 4.4M4.6 16.4v2.1a2 2 0 002 2h10.8a2 2 0 002-2v-2.1"/>',
   refresh: '<path d="M19.4 12a7.4 7.4 0 11-2.2-5.2M19.6 4.4v4.4h-4.4"/>',
@@ -268,6 +310,7 @@ const ICONS = {
   pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="2.6"/>',
   location: '<path d="M12 21s6.4-5.6 6.4-10.4A6.4 6.4 0 105.6 10.6C5.6 15.4 12 21 12 21z"/><circle cx="12" cy="10.4" r="2.4"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="8.6" cy="10" r="1.6"/><path d="M4.2 17.2l4.6-4.6 3.4 3.4 3-3 4.6 4.6"/>',
+  edit: '<path d="M4 20h4L19.4 8.6a2.1 2.1 0 00-3-3L5 17v3z"/><path d="M14.6 7.6l2.9 2.9"/>',
 };
 
 function icon(name, size) {
@@ -412,3 +455,4 @@ async function detectSiteColor(url) {
   }
   return null;
 }
+                                                                                                                                                                                                                                                      

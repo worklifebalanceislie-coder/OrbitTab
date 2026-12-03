@@ -24,6 +24,26 @@ function renderOrbit3D(grid, allElements) {
   const planes = [];
   const activePlanets = [];
 
+  /* Текст на планетах убран (на глубине он ломается) — показываем
+     подсказку под плиткой при наведении */
+  const hint = document.createElement("div");
+  hint.className = "orbit3d-hint";
+  scene.appendChild(hint);
+  let hintFor = null;
+  const hintShow = (p, text) => {
+    hintFor = p;
+    hint.textContent = text;
+    hint.classList.add("show");
+  };
+  const hintHide = () => {
+    hintFor = null;
+    hint.classList.remove("show");
+  };
+  const hintTextOf = el => {
+    const t = el.querySelector(".tile-title") || el.querySelector(".add-text");
+    return t ? t.textContent.trim() : "";
+  };
+
   // 1. Центральная звезда (первый элемент)
   const centerEl = allElements.at(0);
   centerEl.classList.add("orbit3d-center", "sphere-3d");
@@ -40,9 +60,12 @@ function renderOrbit3D(grid, allElements) {
 
   /* Центрируем по целым пикселям: left:50% от нечётной ширины даёт
      полупиксель, на котором раструются текст и иконки (размытость) */
+  let spaceCx = 0, spaceCy = 0;
   function snapSpaceCenter() {
     const cx = Math.round(space.clientWidth / 2);
     const cy = Math.round(space.clientHeight / 2);
+    spaceCx = cx;
+    spaceCy = cy;
     centerEl.style.left = cx + "px";
     centerEl.style.top = cy + "px";
     planes.forEach(pl => { pl.style.left = cx + "px"; pl.style.top = cy + "px"; });
@@ -138,6 +161,8 @@ function renderOrbit3D(grid, allElements) {
       el.addEventListener("mouseenter", () => {
         orbitState.isPaused = true;
         hoveredPlanet = planetObj;
+        const txt = hintTextOf(el);
+        if (txt) hintShow(planetObj, txt);
       });
 
       el.addEventListener("mousedown", () => {
@@ -148,11 +173,12 @@ function renderOrbit3D(grid, allElements) {
       el.addEventListener("mouseleave", () => {
         orbitState.isPaused = false;
         hoveredPlanet = null;
+        if (hintFor === planetObj) hintHide();
       });
       // Перетаскивание планеты в 3D
       if (el.dataset.index !== undefined) {
         el.addEventListener("pointerdown", (e) => {
-          if (e.button !== 0 || e.target.closest(".delete-btn")) return;
+          if (e.button !== 0 || e.target.closest(".tile-act")) return;
 
           const startX = e.clientX;
           const startY = e.clientY;
@@ -247,6 +273,9 @@ function renderOrbit3D(grid, allElements) {
         p.el.style.height = size + "px";
         p.lastSize = size;
       }
+      /* Планета уменьшилась (уходит назад) — ужимаем иконку, чтобы
+         она не вылезала за края плитки */
+      p.el.classList.toggle("p-sm", size < p.baseSize * 0.85);
 
       if (draggedPlanet === p) {
         p.el.style.transform =
@@ -284,6 +313,12 @@ function renderOrbit3D(grid, allElements) {
         p.el.style.zIndex = "60";
       } else {
         p.el.style.zIndex = String(Math.round(30 + z2 / 10));
+      }
+
+      /* Подсказка с названием — под плиткой, в координатах сцены */
+      if (hintFor === p) {
+        hint.style.left = Math.round(spaceCx + screenX) + "px";
+        hint.style.top = Math.round(spaceCy + screenY + size / 2 + 8) + "px";
       }
     });
 

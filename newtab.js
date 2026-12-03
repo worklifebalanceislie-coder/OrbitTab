@@ -351,22 +351,33 @@ async function saveSites() {
    4. МОДАЛКА ДОБАВЛЕНИЯ САЙТА
    ============================================================ */
 let newSiteColor = null;
+let editingSiteId = null;
 
-function openAddModal() {
-  document.getElementById("add-modal").classList.remove("hidden");
-  newSiteColor = null;
+/* Открытие модалки: без аргумента — добавление, с сайтом — редактирование */
+function openAddModal(site) {
+  const isEdit = !!(site && site.id);
+  const modal = document.getElementById("add-modal");
+  editingSiteId = isEdit ? site.id : null;
+  modal.classList.remove("hidden");
+  modal.querySelector("h3").textContent = isEdit ? "Редактировать сайт" : "Добавить сайт";
+  document.getElementById("site-title").value = isEdit ? (site.title || "") : "";
+  document.getElementById("site-url").value = isEdit ? (site.url || "") : "";
+  newSiteColor = isEdit ? (site.color || null) : null;
   buildTileColorPicker(document.getElementById("site-color"), {
     get: () => newSiteColor,
     set: v => { newSiteColor = v; },
   });
-  document.getElementById("site-title").focus();
+  document.getElementById(isEdit ? "site-url" : "site-title").focus();
 }
 
 function closeAddModal() {
-  document.getElementById("add-modal").classList.add("hidden");
+  const modal = document.getElementById("add-modal");
+  modal.classList.add("hidden");
+  modal.querySelector("h3").textContent = "Добавить сайт";
   document.getElementById("site-title").value = "";
   document.getElementById("site-url").value = "";
   newSiteColor = null;
+  editingSiteId = null;
 }
 
 /* ============================================================
@@ -691,13 +702,14 @@ function createSiteTile(site, index) {
   /* --- КНОПКИ НА ПЛИТКЕ --- */
   const actions = h("span", "tile-actions");
 
-  const paletteBtn = h("button", "tile-act palette-btn", icon("palette", 12));
-  paletteBtn.type = "button";
-  paletteBtn.title = "Цвет плитки";
-  paletteBtn.addEventListener("click", e => {
+  const editBtn = h("button", "tile-act edit-btn", icon("edit", 12));
+  editBtn.type = "button";
+  editBtn.title = "Редактировать: название, ссылка, цвет";
+  editBtn.setAttribute("aria-label", "Редактировать плитку");
+  editBtn.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
-    openTilePalette(a, site);
+    openAddModal(site);
   });
 
   const delBtn = h("button", "tile-act delete-btn", icon("close", 12));
@@ -710,7 +722,7 @@ function createSiteTile(site, index) {
     saveSites();
   });
 
-  actions.append(paletteBtn, delBtn);
+  actions.append(editBtn, delBtn);
   a.appendChild(actions);
   const title = h("div", "tile-title");
   title.textContent = site.title;
@@ -829,16 +841,20 @@ function renderSites() {
   addTile.type = "button";
   addTile.dataset.key = "__add";
   addTile.innerHTML = '<span class="add-plus">' + icon("plus", 26) + '</span><span class="add-text">Добавить</span>';
-  addTile.addEventListener("click", openAddModal);
+  addTile.addEventListener("click", () => openAddModal());
   allElements.push(addTile);
 
   if (currentShape === "orbit3d" && typeof renderOrbit3D === "function") {
     renderOrbit3D(grid, allElements);
+    snapPageLayout();
+    snapToInt(grid.querySelector(".orbit3d-scene"));
     return;
   }
 
   if (currentShape === "circle") {
     renderOrbitSystem(grid, allElements);
+    snapPageLayout();
+    snapToInt(grid.querySelector(".orbit-scene"));
     return;
   }
 
@@ -867,6 +883,8 @@ function renderSites() {
     cursor += rowLimit;
     rowIndex++;
   }
+
+  snapPageLayout();
 }
 
 let _resizeTimer = null;
@@ -893,6 +911,23 @@ function handleSaveSite() {
   if (!title) {
     try { title = new URL(url).hostname.replace("www.", ""); } catch (e) { title = url; }
   }
+
+  /* Редактирование существующей плитки */
+  if (editingSiteId) {
+    const site = sites.find(s => s.id === editingSiteId);
+    if (site) {
+      site.title = title;
+      site.url = url;
+      if (newSiteColor) site.color = normHex(newSiteColor) || site.color;
+      else delete site.color;
+      saveSites();
+      closeAddModal();
+      ensureSiteColors();
+      toast("Плитка обновлена");
+      return;
+    }
+  }
+
   const site = { id: makeSiteId(), title, url };
   if (newSiteColor) site.color = newSiteColor;
   sites.push(site);
@@ -939,6 +974,26 @@ const drawerRefs = {};
 
 function sectionTitle(text) { return h("div", "sec-title", text); }
 
+/* Открытие/закрытие секции с синхронизацией cfg */
+function setSectionOpen(sec, open) {
+  if (!sec) return;
+  sec.classList.toggle("closed", !open);
+  const head = sec.querySelector(".sec-head");
+  if (head) head.setAttribute("aria-expanded", String(!!open));
+  if (!cfg || !sec.dataset.section) return;
+  cfg.uiSections = cfg.uiSections || {};
+  cfg.uiSections[sec.dataset.section] = !!open;
+}
+
+/* Аккордеон: открыт может быть только один раздел */
+function openSectionExclusive(sec) {
+  document.querySelectorAll("#drawer-body .sec").forEach(other => {
+    if (other !== sec) setSectionOpen(other, false);
+  });
+  setSectionOpen(sec, true);
+  saveCfg();
+}
+
 /* Сворачиваемая секция настроек (аккордеон) */
 function sectionBlock(id, title) {
   const sec = h("section", "sec");
@@ -960,11 +1015,8 @@ function sectionBlock(id, title) {
   head.setAttribute("aria-expanded", String(open));
 
   head.addEventListener("click", () => {
-    const closed = sec.classList.toggle("closed");
-    head.setAttribute("aria-expanded", String(!closed));
-    cfg.uiSections = cfg.uiSections || {};
-    cfg.uiSections[id] = !closed;
-    saveCfg();
+    if (sec.classList.contains("closed")) openSectionExclusive(sec);
+    else { setSectionOpen(sec, false); saveCfg(); }
   });
 
   sec.append(head, bodyEl);
@@ -1200,18 +1252,28 @@ function buildCityControl() {
   async function search() {
     const q = input.value.trim();
     if (q.length < 2) return;
+    const reqId = (search.reqId = (search.reqId || 0) + 1);
     btn.disabled = true;
     btn.textContent = "…";
     results.innerHTML = "";
     try {
       const res = await fetch(
-        "https://geocoding-api.open-meteo.com/v1/search?count=6&language=ru&format=json&name=" + encodeURIComponent(q)
+        "https://geocoding-api.open-meteo.com/v1/search?count=10&language=ru&format=json&name=" + encodeURIComponent(q)
       );
       const j = await res.json();
-      const list = (j.results || []).slice(0, 6);
+      if (reqId !== search.reqId) return; /* устаревший запрос — его результат не нужен */
+      const list = (j.results || []).slice(0, 8);
       if (!list.length) { status.textContent = "Ничего не найдено"; return; }
-      list.forEach(item => {
+      /* У одинаковых названий разные координаты, но подпись одна — дедупликация */
+      const seen = new Set();
+      let shown = 0;
+      for (const item of list) {
+        if (shown >= 6) break;
         const label = [item.name, item.admin1, item.country].filter(Boolean).slice(0, 3).join(", ");
+        const key = label.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        shown++;
         const b = h("button", "city-item", label);
         b.type = "button";
         b.addEventListener("click", () => {
@@ -1226,13 +1288,15 @@ function buildCityControl() {
           fetchWeather().then(() => rerenderWidget("weather"));
         });
         results.appendChild(b);
-      });
+      }
       status.textContent = "Выберите из списка:";
     } catch (e) {
       status.textContent = "Сервис недоступен — проверьте подключение";
     } finally {
-      btn.disabled = false;
-      btn.textContent = "Найти";
+      if (reqId === search.reqId) {
+        btn.disabled = false;
+        btn.textContent = "Найти";
+      }
     }
   }
 
@@ -1324,6 +1388,141 @@ function tileColorSection(container) {
   }
 }
 
+/* Порядок виджетов из cfg.widgetOrder (новые id — в конец списка) */
+function orderedWidgets() {
+  const order = Array.isArray(cfg.widgetOrder) ? cfg.widgetOrder : [];
+  return WIDGETS.slice().sort((a, b) => {
+    const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+    return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+  });
+}
+
+/* Сторона рельса виджета в текущем расположении (null — не рельс-виджет) */
+function widgetRailSide(id) {
+  if (id === "clock" || id === "weather") return null;
+  if ((cfg.railLayout || "split") !== "split") return "right";
+  const w = cfg.widgets[id];
+  return w && w.side === "left" ? "left" : "right";
+}
+
+/* Индекс ближайшего виджета ТОЙ ЖЕ стороны в направлении dir (-1 — нет) */
+function railMoveIndex(id, dir) {
+  const order = cfg.widgetOrder;
+  const i = order.indexOf(id);
+  const side = widgetRailSide(id);
+  if (i < 0 || !side) return -1;
+  for (let j = i + dir; j >= 0 && j < order.length; j += dir) {
+    if (widgetRailSide(order[j]) === side) return j;
+  }
+  return -1;
+}
+
+/* Перемещение виджета вверх/вниз. Очередь одна на оба рельса, поэтому
+   соседом считаем только виджет с той же стороны — иначе обмен с виджетом
+   из другого рельса ничего не меняет визуально и кнопку приходится жать
+   несколько раз. */
+function moveWidgetOrder(id, dir) {
+  const order = cfg.widgetOrder;
+  const j = railMoveIndex(id, dir);
+  if (j < 0) return;
+  const i = order.indexOf(id);
+  order[i] = order[j];
+  order[j] = id;
+  saveCfg(true);
+  renderWidgets();
+  syncWidgetSettingsOrder();
+}
+
+/* Переставляем карточки настроек по новому порядку (панель может быть открыта) */
+function syncWidgetSettingsOrder() {
+  const list = document.querySelector(".widget-settings");
+  if (!list) return;
+  cfg.widgetOrder
+    .map(id => list.querySelector('.wset[data-widget="' + id + '"]'))
+    .filter(Boolean)
+    .forEach(card => list.appendChild(card));
+}
+
+/* Редактор точной длительности: часы / минуты / секунды + быстрые пресеты */
+function durationEditor(totalSec, onChange) {
+  const wrap = h("div", "dur");
+  const PRESETS = [300, 900, 1500, 2700, 3600];
+  const mkInput = (label, max) => {
+    const box = h("div", "dur-box");
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.className = "input dur-in";
+    inp.min = "0";
+    inp.max = String(max);
+    inp.step = "1";
+    inp.inputMode = "numeric";
+    inp.setAttribute("aria-label", label);
+    box.append(inp, h("span", "dur-lbl", label));
+    wrap.appendChild(box);
+    return inp;
+  };
+  const hIn = mkInput("часов", 99);
+  const mIn = mkInput("минут", 59);
+  const sIn = mkInput("секунд", 59);
+
+  const presets = h("div", "dur-presets");
+  const chips = PRESETS.map(v => {
+    const b = h("button", "dur-chip", v >= 3600 ? (v / 3600) + " час" : (v / 60) + " мин");
+    b.type = "button";
+    b.addEventListener("click", () => {
+      totalSec = v;
+      sync();
+      onChange(v);
+    });
+    presets.appendChild(b);
+    return b;
+  });
+  wrap.appendChild(presets);
+
+  const current = () => Math.max(1, Math.round(Number(totalSec) || 1500));
+  function sync() {
+    const t = current();
+    hIn.value = String(Math.floor(t / 3600));
+    mIn.value = String(Math.floor((t % 3600) / 60));
+    sIn.value = String(t % 60);
+    chips.forEach((c, i) => c.classList.toggle("active", PRESETS[i] === t));
+  }
+
+  const apply = () => {
+    /* Пока печатаем — режем мусор: «9999 минут» не пройдёт (максимум 99) */
+    if (Number(hIn.value) > 99) hIn.value = "99";
+    if (Number(mIn.value) > 99) mIn.value = "99";
+    if (Number(sIn.value) > 99) sIn.value = "99";
+    const raw = (Number(hIn.value) || 0) * 3600 + (Number(mIn.value) || 0) * 60 + (Number(sIn.value) || 0);
+    if (raw <= 0) return; /* поле очищено — ждём ввода, на blur восстановится */
+    const t = clamp(raw, 1, 99 * 3600 + 59 * 60 + 59);
+    if (t === totalSec) return;
+    totalSec = t;
+    chips.forEach((c, i) => c.classList.toggle("active", PRESETS[i] === t));
+    onChange(t);
+  };
+  /* При уходе из поля нормализуем: 90 минут → 1:30:00, 90 секунд → 1:30 */
+  const commit = () => {
+    let hh = Number(hIn.value) || 0;
+    let mm = Number(mIn.value) || 0;
+    let ss = Number(sIn.value) || 0;
+    if (hh <= 0 && mm <= 0 && ss <= 0) { sync(); return; }
+    mm += Math.floor(ss / 60); ss %= 60;
+    hh += Math.floor(mm / 60); mm %= 60;
+    hh = clamp(hh, 0, 99);
+    const t = clamp(hh * 3600 + mm * 60 + ss, 1, 99 * 3600 + 59 * 60 + 59);
+    if (t !== totalSec) { totalSec = t; onChange(t); }
+    sync();
+  };
+  [hIn, mIn, sIn].forEach(inp => {
+    inp.addEventListener("input", apply);
+    inp.addEventListener("blur", commit);
+  });
+
+  sync();
+  return wrap;
+}
+
 function buildWidgetSettings(def) {
   const wcfg = cfg.widgets[def.id];
   const frag = document.createDocumentFragment();
@@ -1341,6 +1540,12 @@ function buildWidgetSettings(def) {
         saveCfg(true);
         onWidgetSetting(def.id, s.key, v);
       })));
+    } else if (s.type === "duration") {
+      frag.appendChild(field(s.label, durationEditor(wcfg.totalSec || 1500, v => {
+        wcfg.totalSec = v;
+        saveCfg(true);
+        onWidgetSetting(def.id, "totalSec", v);
+      }), s.hint));
     } else if (s.type === "city") {
       frag.appendChild(field(s.label, buildCityControl()));
     } else if (s.type === "action") {
@@ -1349,6 +1554,24 @@ function buildWidgetSettings(def) {
   });
 
   return frag;
+}
+
+/* Синхронизация редактора длительности таймера в настройках
+   (если панель уже построена, а время задано прямо на виджете) */
+function syncTimerDurationEditor() {
+  const wrap = document.querySelector('.wset[data-widget="timer"] .dur');
+  if (!wrap) return;
+  const t = timerTotalSec(cfg.widgets.timer);
+  const ins = wrap.querySelectorAll(".dur-in");
+  if (ins.length === 3) {
+    ins[0].value = String(Math.floor(t / 3600));
+    ins[1].value = String(Math.floor((t % 3600) / 60));
+    ins[2].value = String(t % 60);
+  }
+  const PRESETS = [300, 900, 1500, 2700, 3600];
+  wrap.querySelectorAll(".dur-chip").forEach((c, i) => {
+    c.classList.toggle("active", PRESETS[i] === t);
+  });
 }
 
 function onWidgetSetting(id, key, value) {
@@ -1364,15 +1587,15 @@ function onWidgetSetting(id, key, value) {
     }
     rerenderWidget("weather");
   } else if (id === "timer") {
-    if (key === "minutes") {
+    if (key === "totalSec" || key === "minutes") {
       _timerState.running = false;
       _timerState.left = timerTotalSec(cfg.widgets.timer);
       _timerState.total = _timerState.left;
+      _timerState.finished = false;
     }
     rerenderWidget("timer");
-  } else if (id === "quote") {
-    _quoteState.lastAt = Date.now();
-    rerenderWidget("quote");
+  } else if (id === "calc") {
+    rerenderWidget("calc");
   }
 }
 
@@ -1435,13 +1658,16 @@ function buildDrawer() {
   const sW = sectionBlock("widgets", "Виджеты");
   body.appendChild(sW.sec);
   sW.body.appendChild(field("Расположение", drawerRefs.rail = segment(
-    [{ v: "column", t: "Колонка" }, { v: "grid", t: "Сетка 2×" }],
-    cfg.railLayout || "column",
-    v => { cfg.railLayout = v; saveCfg(true); applyRailLayout(); }
-  ), "Часы и погода живут над поиском; остальные виджеты — справа: сеткой 2× или колонкой"));
+    [{ v: "column", t: "Колонка" }, { v: "split", t: "По сторонам" }],
+    cfg.railLayout || "split",
+    v => { cfg.railLayout = v; saveCfg(true); applyRailLayout(); renderWidgets(); }
+  ), "Колонка — все рельс-виджеты справа. По сторонам — календарь, заметки, калькулятор и таймер распределяются между левым и правым рельсами (см. «Сторона» у каждого виджета)"));
 
   const widgetList = h("div", "widget-settings");
-  WIDGETS.forEach(def => {
+  const railWidgetIds = WIDGETS.map(d => d.id).filter(id => id !== "clock" && id !== "weather");
+
+  /* Порядок задаётся кнопками ↑/↓ прямо на карточках виджетов (при наведении) */
+  orderedWidgets().forEach(def => {
     const w = cfg.widgets[def.id];
     if (!w) return;
 
@@ -1449,6 +1675,7 @@ function buildDrawer() {
     card.dataset.widget = def.id;
     const head = h("div", "wset-head");
     head.innerHTML = '<span class="w-icon">' + icon(def.icon, 16) + '</span><span class="wset-name">' + def.name + "</span>";
+
     const tgl = toggleSwitch(!!w.on, on => {
       w.on = on;
       saveCfg(true);
@@ -1461,6 +1688,16 @@ function buildDrawer() {
     const bodyEl = h("div", "wset-body");
     bodyEl.classList.toggle("hidden", !w.on);
     bodyEl.appendChild(buildWidgetSettings(def));
+
+    /* Сторона рельса — только для виджетов, живущих в рельсе */
+    if (railWidgetIds.includes(def.id)) {
+      bodyEl.appendChild(field("Сторона", segment(
+        [{ v: "left", t: "Слева" }, { v: "right", t: "Справа" }],
+        w.side === "left" ? "left" : "right",
+        v => { w.side = v; saveCfg(true); renderWidgets(); }
+      ), "Действует при расположении «По сторонам»"));
+    }
+
     card.appendChild(bodyEl);
     widgetList.appendChild(card);
   });
@@ -1487,12 +1724,22 @@ function buildDrawer() {
     toast("Настройки сброшены");
   });
   sAbout.body.appendChild(resetAll);
+
+  /* Аккордеон: из сохранённых настроек может «приехать» несколько открытых
+     разделов — оставляем открытым только один */
+  const openedSecs = body.querySelectorAll(".sec:not(.closed)");
+  if (openedSecs.length > 1) {
+    for (let i = 1; i < openedSecs.length; i++) setSectionOpen(openedSecs[i], false);
+    saveCfg();
+  }
 }
 
-/* Расположение виджетов: колонка или сетка 2× */
+/* Расположение виджетов: колонка справа или по сторонам (левый+правый рельсы) */
 function applyRailLayout() {
-  const rail = document.getElementById("widget-rail");
-  if (rail) rail.classList.toggle("layout-grid", (cfg.railLayout || "column") === "grid");
+  const split = (cfg.railLayout || "split") === "split";
+  document.body.classList.toggle("layout-split", split);
+  const left = document.getElementById("widget-rail-left");
+  if (left) left.classList.toggle("hidden", !split);
 }
 
 /* Синхронизация элементов управления с текущим cfg */
@@ -1507,7 +1754,7 @@ function syncDrawer() {
   if (r.tileMode) r.tileMode.setValue(cfg.tileColorMode);
   if (r.tileSw) r.tileSw.setValue(cfg.tileColor);
   if (r.tileWell) r.tileWell.setValue(cfg.tileColor);
-  if (r.rail) r.rail.setValue(cfg.railLayout || "column");
+  if (r.rail) r.rail.setValue(cfg.railLayout || "split");
 }
 
 /* Открытие панели с автоскроллом к нужной секции */
@@ -1519,20 +1766,14 @@ function openDrawer(scrollTo) {
   document.body.classList.add("drawer-open");
   panel.setAttribute("aria-hidden", "false");
   scheduleOrbit3dFit();
+  scheduleSnap();
   if (scrollTo) {
     setTimeout(() => {
       const card = panel.querySelector('.widget-settings .wset[data-widget="' + scrollTo + '"]');
       if (!card) return;
       /* Разделы свёрнуты по умолчанию — раскрываем нужный перед прокруткой */
       const sec = card.closest(".sec");
-      if (sec && sec.classList.contains("closed")) {
-        sec.classList.remove("closed");
-        const head = sec.querySelector(".sec-head");
-        if (head) head.setAttribute("aria-expanded", "true");
-        cfg.uiSections = cfg.uiSections || {};
-        cfg.uiSections[sec.dataset.section] = true;
-        saveCfg();
-      }
+      if (sec && sec.classList.contains("closed")) openSectionExclusive(sec);
       card.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 220);
   }
@@ -1545,14 +1786,22 @@ function closeDrawer() {
   document.body.classList.remove("drawer-open");
   panel.setAttribute("aria-hidden", "true");
   scheduleOrbit3dFit();
+  scheduleSnap();
 }
 
-/* Ширина колонки меняется при открытии панели — пересобираем 3D-сцену */
+/* Ширина колонки меняется при открытии панели — пересобираем 3D-сцену
+   и выравниваем блоки по целым пикселям (анимация padding даёт дробь) */
 let _orbitFitTimer = null;
 function scheduleOrbit3dFit() {
   if (!cfg || cfg.tileShape !== "orbit3d") return;
   clearTimeout(_orbitFitTimer);
   _orbitFitTimer = setTimeout(() => { try { renderSites(); } catch (e) {} }, 430);
+}
+
+let _snapTimer = null;
+function scheduleSnap() {
+  clearTimeout(_snapTimer);
+  _snapTimer = setTimeout(() => { try { snapPageLayout(); } catch (e) {} }, 430);
 }
 
 function runAction(act) {

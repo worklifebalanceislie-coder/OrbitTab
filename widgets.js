@@ -1,6 +1,6 @@
 /* ============================================================
    OrbitTab · widgets.js — система виджетов
-   Часы, Календарь, Погода, Заметки, Цитата, Таймер
+   Часы, Календарь, Погода, Заметки, Калькулятор, Таймер
    ============================================================ */
 "use strict";
 
@@ -8,7 +8,6 @@ const WIDGETS = [];
 let _widgetTickerStarted = false;
 const _calState = { offset: 0, dayKey: "" };
 const _timerState = { left: 0, running: false, endAt: 0, total: 0, finished: false };
-const _quoteState = { lastAt: 0 };
 let _wxLoading = false;
 let _wxFailAt = 0;
 let _clockRefs = null;
@@ -29,19 +28,26 @@ function rerenderWidget(id) {
 }
 
 function renderWidgets() {
-  const rail = document.getElementById("widget-rail");
-  if (!rail || !cfg) return;
-  rail.innerHTML = "";
+  const railR = document.getElementById("widget-rail");
+  const railL = document.getElementById("widget-rail-left");
+  if (!railR || !cfg) return;
+  railR.innerHTML = "";
+  if (railL) railL.innerHTML = "";
   WIDGETS.forEach(def => { def._body = null; });
 
-  /* Часы и погода живут над поиском (hero), остальные — в рельсе справа */
+  /* Часы и погода живут над поиском (hero), остальные — в рельсах */
   const hero = document.getElementById("hero");
   const heroClock = document.getElementById("hero-clock");
   const heroWeather = document.getElementById("hero-weather");
   if (heroClock) heroClock.innerHTML = "";
   if (heroWeather) heroWeather.innerHTML = "";
 
-  WIDGETS.forEach(def => {
+  const split = (cfg.railLayout || "split") === "split";
+
+  /* Порядок задаётся в настройках (cfg.widgetOrder) */
+  const defs = (typeof orderedWidgets === "function" ? orderedWidgets() : WIDGETS);
+
+  defs.forEach(def => {
     const w = cfg.widgets[def.id];
     if (!w || !w.on) return;
 
@@ -54,9 +60,35 @@ function renderWidgets() {
       "</div>" +
       '<div class="w-body"></div>';
 
-    const target = def.id === "clock" ? heroClock
-                 : def.id === "weather" ? heroWeather
-                 : rail;
+    /* Порядок — кнопками ↑/↓ прямо на карточке, видно при наведении.
+       Часы и погода живут в hero и в рельсе не участвуют. */
+    if (def.id !== "clock" && def.id !== "weather" && typeof moveWidgetOrder === "function") {
+      const order = card.querySelector(".widget-head");
+      const box = h("span", "w-order");
+      const mk = (dir, lbl, sym) => {
+        const b = h("button", "w-obtn", sym);
+        b.type = "button";
+        b.title = lbl;
+        b.setAttribute("aria-label", def.name + ": " + lbl.toLowerCase());
+        /* Гасим, если в этом рельсе дальше двигаться некуда */
+        if (typeof railMoveIndex === "function" && railMoveIndex(def.id, dir) < 0) b.disabled = true;
+        b.addEventListener("click", e => {
+          e.preventDefault();
+          e.stopPropagation();
+          moveWidgetOrder(def.id, dir);
+        });
+        return b;
+      };
+      box.append(mk(-1, "Выше", "↑"), mk(1, "Ниже", "↓"));
+      order.appendChild(box);
+    }
+
+    let target;
+    if (def.id === "clock") target = heroClock;
+    else if (def.id === "weather") target = heroWeather;
+    else if (!split) target = railR;
+    else if (w.side === "left" && railL) target = railL;
+    else target = railR;
     if (!target) return;
     target.appendChild(card);
 
@@ -74,7 +106,14 @@ function renderWidgets() {
       (!heroClock || heroClock.children.length === 0) &&
       (!heroWeather || heroWeather.children.length === 0));
   }
-  rail.classList.toggle("hidden", rail.children.length === 0);
+  railR.classList.toggle("hidden", railR.children.length === 0);
+  if (railL) {
+    railL.classList.toggle("hidden",
+      !split || railL.children.length === 0);
+  }
+
+  /* Hero мог появиться/скрыться — положение плиток сместилось, выравниваем */
+  if (typeof snapPageLayout === "function") snapPageLayout();
 }
 
 function startWidgetTicker() {
@@ -445,74 +484,201 @@ WIDGETS.push({
 });
 
 /* ============================================================
-   5. ЦИТАТА ДНЯ
+   5. КАЛЬКУЛЯТОР
    ============================================================ */
-const QUOTES = [
-  { t: "Техника — это когда вместо «ой, всё пропало» работает «а, теперь я знаю».", a: "Народная мудрость" },
-  { t: "Лучший способ предсказать будущее — создать его.", a: "Питер Друкер" },
-  { t: "Простота — это высшая степень совершенства.", a: "Леонардо да Винчи" },
-  { t: "Не бойся тех, кто критикует работу, бойся тех, кто не делает ничего.", a: "Элизабет Боуэн" },
-  { t: "Путешествие в тысячу миль начинается с одного шага.", a: "Лао-цзы" },
-  { t: "Всё гениальное просто. И чрезвычайно просто.", a: "Антуан де Сент-Экзюпери" },
-  { t: "Ошибка — это ещё один способ сделать что-то правильно.", a: "Генри Форд" },
-  { t: "Цель без плана — это просто желание.", a: "Ларри Уилсон" },
-  { t: "Код читают чаще, чем пишут.", a: "Роберт Мартин" },
-  { t: "Оптимизируй после того, как заработает. Сначала — чтобы работало.", a: "Кент Бек" },
-  { t: "Лучшее — враг хорошего.", a: "Вольтер" },
-  { t: "Делай меньше, но лучше.", a: "Дитер Рамс" },
-  { t: "Время — самый ценный ресурс, который нельзя вернуть.", a: "Уоррен Баффет" },
-  { t: "Дисциплина — это мост между целями и достижениями.", a: "Джим Рон" },
-  { t: "Сначала пойми, потом будь понятым.", a: "Стивен Кови" },
-  { t: "Скука — это мать изобретательности.", a: "Жан Кокто" },
-  { t: "Всё, что можно вообразить, реально.", a: "Пабло Пикассо" },
-  { t: "Не откладывай на завтра то, что можно отложить на послезавтра.", a: "Марк Твен" },
-  { t: "Знание — это сила. Но знание без действия — просто информация.", a: "Фрэнсис Бэкон" },
-  { t: "Упрощай до предела, но не до примитивизма.", a: "Антуан де Сент-Экзюпери" },
-  { t: "Каждый эксперт когда-то был новичком.", a: "Хелен Хейс" },
-  { t: "Совершенство достигается не тогда, когда нечего добавить, а когда нечего убрать.", a: "Антуан де Сент-Экзюпери" },
-];
+/* Разбор и вычисление выражения без eval: + − × ÷, постфиксный %,
+   унарный минус. Возвращает null, если выражение неполное/неверное. */
+function calcEval(str) {
+  const s = String(str == null ? "" : str)
+    .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-")
+    .replace(/,/g, ".").replace(/\s+/g, "");
+  if (!s) return null;
+  let i = 0;
+  const peek = () => s[i];
+
+  function parseExpr() {
+    let v = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = s[i++];
+      const r = parseTerm();
+      v = op === "+" ? v + r : v - r;
+    }
+    return v;
+  }
+  function parseTerm() {
+    let v = parseFactor();
+    while (peek() === "*" || peek() === "/") {
+      const op = s[i++];
+      const r = parseFactor();
+      v = op === "*" ? v * r : v / r;
+    }
+    return v;
+  }
+  function parseFactor() {
+    if (peek() === "-") { i++; return -parseFactor(); }
+    if (peek() === "+") { i++; return parseFactor(); }
+    const m = /^\d*\.?\d+/.exec(s.slice(i));
+    if (!m) throw new Error("syntax");
+    i += m[0].length;
+    let n = Number(m[0]);
+    if (peek() === "%") { i++; n /= 100; } /* 50% → 0.5 */
+    return n;
+  }
+
+  try {
+    const v = parseExpr();
+    if (i !== s.length || !isFinite(v)) return null;
+    return v;
+  } catch (e) { return null; }
+}
+
+/* 1234.5 → "1 234,5" (узкий пробел-разделитель, запятая) */
+function calcFormat(n) {
+  if (!isFinite(n)) return "";
+  const neg = n < 0;
+  let s = String(Number(Math.abs(n).toPrecision(12)));
+  if (s.includes("e")) return (neg ? "−" : "") + s;
+  const parts = s.split(".");
+  const ip = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, "\u2009");
+  return (neg ? "−" : "") + ip + (parts[1] ? "," + parts[1] : "");
+}
 
 WIDGETS.push({
-  id: "quote",
-  name: "Цитата",
-  icon: "quote",
+  id: "calc",
+  name: "Калькулятор",
+  icon: "calc",
   settings: [
-    { type: "segment", key: "autoMin", label: "Автосмена", options: [{ v: 0, t: "Выкл" }, { v: 15, t: "15 мин" }, { v: 30, t: "30 мин" }, { v: 60, t: "1 час" }] },
+    { type: "segment", key: "prec", label: "Знаков после запятой",
+      options: [{ v: 0, t: "Авто" }, { v: 2, t: "2" }, { v: 4, t: "4" }] },
   ],
   render(body, w) {
-    const idx = ((w.index || 0) % QUOTES.length + QUOTES.length) % QUOTES.length;
-    const q = QUOTES[idx];
+    const KEYS = [
+      ["C", "danger"], ["\u232B"], ["%", ""], ["\u00F7", "op"],
+      ["7"], ["8"], ["9"], ["\u00D7", "op"],
+      ["4"], ["5"], ["6"], ["\u2212", "op"],
+      ["1"], ["2"], ["3"], ["+", "op"],
+      ["0", "zero"], ["."], ["=", "eq"],
+    ];
+
     body.innerHTML =
-      '<blockquote class="q-text">«' + q.t + "»</blockquote>" +
-      '<div class="q-foot"><span class="q-author">— ' + q.a + "</span>" +
-      '<button type="button" class="icon-btn tiny" title="Другая цитата">' + icon("refresh", 15) + "</button></div>";
-    body.querySelector(".icon-btn").addEventListener("click", () => {
-      w.index = (idx + 1) % QUOTES.length;
-      _quoteState.lastAt = Date.now();
-      saveCfg(true);
-      rerenderWidget("quote");
+      '<div class="calc">' +
+        '<div class="calc-disp" tabindex="0" role="group" aria-label="Калькулятор">' +
+          '<div class="calc-expr"></div>' +
+          '<div class="calc-res"></div>' +
+        "</div>" +
+        '<div class="calc-keys">' +
+          KEYS.map(k =>
+            '<button type="button" class="calc-key' + (k[1] ? " " + k[1] : "") +
+            '" data-k="' + k[0] + '" aria-label="' + k[0] + '">' + k[0] + "</button>"
+          ).join("") +
+        "</div>" +
+      "</div>";
+
+    let expr = w.expr || "";
+    let justEq = false;
+    const exprEl = body.querySelector(".calc-expr");
+    const resEl = body.querySelector(".calc-res");
+
+    function paint() {
+      exprEl.textContent = expr || "0";
+      exprEl.classList.toggle("empty", !expr);
+      const v = justEq ? null : calcEval(expr);
+      const txt = v === null ? "" : calcFormat(w.prec > 0 ? Number(v.toFixed(w.prec)) : v);
+      resEl.textContent = txt ? "= " + txt : "";
+      resEl.classList.toggle("hidden", !txt);
+    }
+
+    const lastNum = () => expr.split(/[+\u2212\u00D7\u00F7%]/).pop();
+
+    function press(k) {
+      if (/^[0-9]$/.test(k)) {
+        if (justEq) { expr = ""; justEq = false; }
+        if (lastNum() === "0" && k !== "0") expr = expr.slice(0, -1);
+        if ((expr.match(/[0-9]/g) || []).length >= 15) return;
+        expr += k;
+      } else if (k === ".") {
+        if (justEq) { expr = ""; justEq = false; }
+        if (lastNum().includes(".")) return;
+        expr += lastNum() === "" ? "0." : ".";
+      } else if (k === "C") {
+        expr = ""; justEq = false;
+      } else if (k === "\u232B") { /* ⌫ */
+        if (justEq) justEq = false;
+        expr = expr.slice(0, -1);
+      } else if (k === "%") {
+        if (justEq) justEq = false;
+        if (!/[0-9]$/.test(expr)) return;
+        expr += "%";
+      } else if (k === "=") {
+        const v = calcEval(expr);
+        if (v === null || !expr) return;
+        expr = calcFormat(w.prec > 0 ? Number(v.toFixed(w.prec)) : v);
+        justEq = true;
+      } else { /* операторы + − × ÷ */
+        if (justEq) justEq = false;
+        if (!expr) return;
+        if (/[+\u2212\u00D7\u00F7]$/.test(expr)) expr = expr.slice(0, -1) + k;
+        else expr += k;
+      }
+      w.expr = expr;
+      saveCfg();
+      paint();
+    }
+
+    body.querySelectorAll(".calc-key").forEach(b => {
+      b.addEventListener("click", () => press(b.dataset.k));
     });
-  },
-  tick(w) {
-    if (!w.autoMin) return;
-    if (Date.now() - (_quoteState.lastAt || 0) < w.autoMin * 60000) return;
-    _quoteState.lastAt = Date.now();
-    w.index = ((w.index || 0) + 1) % QUOTES.length;
-    saveCfg();
-    rerenderWidget("quote");
+
+    /* Клавиатура — пока фокус внутри виджета */
+    body.addEventListener("keydown", e => {
+      if (e.target.closest(".calc-key") && (e.key === "Enter" || e.key === " ")) return;
+      const k = e.key;
+      if (/^[0-9.]$/.test(k)) press(k);
+      else if (k === "+") press("+");
+      else if (k === "-") press("\u2212");
+      else if (k === "*") press("\u00D7");
+      else if (k === "/") press("\u00F7");
+      else if (k === "%") press("%");
+      else if (k === "Enter" || k === "=") press("=");
+      else if (k === "Backspace") press("\u232B");
+      else if (k === "Escape" || k === "Delete") press("C");
+      else return;
+      e.preventDefault();
+    });
+
+    paint();
   },
 });
 
 /* ============================================================
    6. ТАЙМЕР
    ============================================================ */
-function timerTotalSec(w) { return Math.max(1, Number(w.minutes) || 25) * 60; }
+function timerTotalSec(w) {
+  const s = Number(w && w.totalSec);
+  if (isFinite(s) && s > 0) return Math.min(99 * 3600, Math.round(s));
+  return Math.max(1, Number(w && w.minutes) || 25) * 60; /* старый формат настроек */
+}
 
 function timerFormat(sec) {
-  const s = Math.max(0, sec);
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+  const s = Math.max(0, Math.round(sec));
+  const hh = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return (hh ? hh + ":" : "") + mm + ":" + ss;
+}
+
+/* «25:00» / «1:05:00» / «90» (просто минуты) → секунды; null — ошибка ввода */
+function parseTimerText(str) {
+  const parts = String(str == null ? "" : str).trim().split(":").map(p => p.trim());
+  if (!parts.length || parts.some(p => p !== "" && !/^\d+$/.test(p))) return null;
+  let sec;
+  if (parts.length === 1) sec = (Number(parts[0]) || 0) * 60;
+  else if (parts.length === 2) sec = (Number(parts[0]) || 0) * 60 + (Number(parts[1]) || 0);
+  else if (parts.length === 3) {
+    sec = (Number(parts[0]) || 0) * 3600 + (Number(parts[1]) || 0) * 60 + (Number(parts[2]) || 0);
+  } else return null;
+  if (sec <= 0) return null;
+  return Math.min(sec, 99 * 3600 + 59 * 60 + 59);
 }
 
 function timerBeep() {
@@ -561,7 +727,8 @@ WIDGETS.push({
   name: "Таймер",
   icon: "timer",
   settings: [
-    { type: "segment", key: "minutes", label: "Длительность", options: [{ v: 15, t: "15 мин" }, { v: 25, t: "25 мин" }, { v: 45, t: "45 мин" }, { v: 60, t: "1 час" }] },
+    { type: "duration", key: "totalSec", label: "Длительность",
+      hint: "Точно: часы, минуты и секунды — или время можно ввести прямо на виджете (клик по цифрам)" },
     { type: "toggle", key: "sound", label: "Звуковой сигнал" },
   ],
   render(body, w) {
@@ -573,12 +740,89 @@ WIDGETS.push({
     _timerState.total = total;
 
     body.innerHTML =
-      '<div class="tmr-time">' + timerFormat(_timerState.left) + "</div>" +
+      '<div class="tmr-time-wrap">' +
+        '<div class="tmr-time" role="button" tabindex="0" title="Клик — задать время вручную"></div>' +
+        '<div class="tmr-edits hidden" role="group" aria-label="Длительность таймера">' +
+          '<label class="tmr-ebox"><input class="tmr-ein" data-u="h" type="number" min="0" max="99" ' +
+            'inputmode="numeric" spellcheck="false" aria-label="Часы"><span class="tmr-elbl">ч</span></label>' +
+          '<label class="tmr-ebox"><input class="tmr-ein" data-u="m" type="number" min="0" max="99" ' +
+            'inputmode="numeric" spellcheck="false" aria-label="Минуты"><span class="tmr-elbl">мин</span></label>' +
+          '<label class="tmr-ebox"><input class="tmr-ein" data-u="s" type="number" min="0" max="99" ' +
+            'inputmode="numeric" spellcheck="false" aria-label="Секунды"><span class="tmr-elbl">сек</span></label>' +
+        "</div>" +
+      "</div>" +
       '<div class="tmr-bar"><div class="tmr-fill" style="width:100%"></div></div>' +
       '<div class="tmr-actions">' +
         '<button type="button" class="btn btn-accent" data-act="toggle"></button>' +
         '<button type="button" class="btn btn-ghost" data-act="reset">Сброс</button>' +
       "</div>";
+
+    const timeEl = body.querySelector(".tmr-time");
+    const editsEl = body.querySelector(".tmr-edits");
+    const hIn = editsEl.querySelector('[data-u="h"]');
+    const mIn = editsEl.querySelector('[data-u="m"]');
+    const sIn = editsEl.querySelector('[data-u="s"]');
+    const fields = [hIn, mIn, sIn];
+
+    const showTime = () => {
+      editsEl.classList.add("hidden");
+      timeEl.classList.remove("hidden");
+    };
+    const startEdit = () => {
+      const t = _timerState.total || timerTotalSec(w);
+      hIn.value = Math.floor(t / 3600);
+      mIn.value = Math.floor((t % 3600) / 60);
+      sIn.value = t % 60;
+      timeEl.classList.add("hidden");
+      editsEl.classList.remove("hidden");
+      hIn.focus();
+      try { hIn.select(); } catch (e) {}
+    };
+    const cancelEdit = () => { showTime(); timerPaint(w); };
+    const commitEdit = () => {
+      if (editsEl.classList.contains("hidden")) return;
+      /* Пока печатаем — ограничиваем: 9999 минут не бывает */
+      let hh = clamp(Number(hIn.value) || 0, 0, 99);
+      let mm = clamp(Number(mIn.value) || 0, 0, 99);
+      let ss = clamp(Number(sIn.value) || 0, 0, 99);
+      /* Избыток переносим в старшую единицу: 90 мин → 1:30:00 */
+      mm += Math.floor(ss / 60); ss %= 60;
+      hh += Math.floor(mm / 60); mm %= 60;
+      hh = clamp(hh, 0, 99);
+      const t = hh * 3600 + mm * 60 + ss;
+      if (t <= 0) {
+        showTime();
+        timerPaint(w);
+        toast("Укажите время: часы, минуты или секунды");
+        return;
+      }
+      w.totalSec = t;
+      saveCfg(true);
+      _timerState.running = false;
+      _timerState.left = t;
+      _timerState.total = t;
+      _timerState.finished = false;
+      showTime();
+      timerPaint(w);
+      if (typeof syncTimerDurationEditor === "function") syncTimerDurationEditor();
+    };
+
+    /* Ввод: держим каждое поле в пределах 99, пока печатаем */
+    fields.forEach(inp => inp.addEventListener("input", () => {
+      if (Number(inp.value) > 99) inp.value = "99";
+    }));
+
+    timeEl.addEventListener("click", startEdit);
+    timeEl.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startEdit(); }
+    });
+    editsEl.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); commitEdit(); }
+      else if (e.key === "Escape") { e.preventDefault(); cancelEdit(); }
+    });
+    editsEl.addEventListener("focusout", e => {
+      if (!editsEl.contains(e.relatedTarget)) commitEdit();
+    });
 
     body.querySelector('[data-act="toggle"]').addEventListener("click", () => {
       if (_timerState.running) {
@@ -597,6 +841,7 @@ WIDGETS.push({
     body.querySelector('[data-act="reset"]').addEventListener("click", () => {
       _timerState.running = false;
       _timerState.left = timerTotalSec(w);
+      _timerState.total = _timerState.left;
       _timerState.finished = false;
       timerPaint(w);
     });

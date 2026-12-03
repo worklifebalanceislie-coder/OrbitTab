@@ -193,15 +193,6 @@ input, textarea { font-family: inherit; }
   body.drawer-open .layout { padding-right: min(430px, 24vw); }
 }
 
-/* Узкий экран + открытая панель: сетка виджетов схлопывается в колонку */
-@media (min-width: 1121px) and (max-width: 1700px) {
-  body.drawer-open .rail.layout-grid {
-    flex: 0 0 312px;
-    max-width: 312px;
-    grid-template-columns: 1fr;
-  }
-}
-
 .main-col {
   flex: 1 1 auto;
   max-width: 900px;
@@ -255,32 +246,22 @@ input, textarea { font-family: inherit; }
 .rail::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; }
 .rail::-webkit-scrollbar-track { background: transparent; }
 
-/* Двухколоночная сетка виджетов (часы и погода живут над поиском) */
-.rail.layout-grid {
-  flex: 0 1 460px;
-  max-width: 460px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 14px;
+/* Левый рельс — зеркало правого (режим «По сторонам») */
+.rail-left {
+  margin-right: 0;
+  margin-left: -5px;
+  padding: 2px 2px 12px 5px;
 }
 
-.rail.layout-grid > .widget { min-width: 0; }
-
-/* На узких экранах сетке 2× не хватает места — сама становится колонкой,
-   иначе сжимается основная колонка с поиском и плитками */
-@media (max-width: 1599px) {
-  .rail.layout-grid {
-    flex: 0 0 312px;
-    max-width: 312px;
-    grid-template-columns: 1fr;
-  }
+/* На узких экранах рельсы не должны сжимать основную колонку */
+@media (max-width: 1399px) {
+  .rail, .rail-left { flex: 0 1 312px; min-width: 258px; }
 }
 
-/* Плавающий рельс: на широком экране виджеты висят в правом поле и
+/* Плавающие рельсы: на широком экране виджеты висят в полях и
    вообще не занимают места — плитки с поиском строго по центру экрана */
 @media (min-width: 1600px) {
-  body:not(.drawer-open) .rail:not(.layout-grid) {
+  body:not(.drawer-open) .rail {
     position: fixed;
     top: 74px;
     right: 26px;
@@ -289,15 +270,14 @@ input, textarea { font-family: inherit; }
     max-height: calc(100vh - 100px);
     z-index: 6;
   }
-}
 
-@media (min-width: 1900px) {
-  body:not(.drawer-open) .rail.layout-grid {
+  body:not(.drawer-open) .rail-left {
     position: fixed;
     top: 74px;
-    right: 26px;
-    margin-right: 0;
-    width: 460px;
+    left: 26px;
+    right: auto;
+    margin-left: 0;
+    width: 312px;
     max-height: calc(100vh - 100px);
     z-index: 6;
   }
@@ -480,7 +460,10 @@ html[data-theme="light"] .engine-dropdown { background: var(--surface-solid); }
   text-decoration: none;
   color: var(--tile-text, #fff);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 20px rgba(0, 0, 0, 0.3);
+  /* Без inset-подсветки сверху: она рисуется по внутреннему радиусу
+     (радиус минус ширина рамки) и расходится с рамкой на пару пикселей —
+     на плитке «Добавить» это выглядело как вторая граница */
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
   transition: transform 0.22s ease, box-shadow 0.22s ease, filter 0.22s ease;
   overflow: hidden;
   flex-shrink: 0;
@@ -492,9 +475,14 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 
 .tile:hover {
   transform: translateY(-4px) scale(1.05);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 16px 30px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.42);
   z-index: 6;
 }
+
+/* Фокус — внутрь плитки: снаружи рамка с offset 2px читается как
+   вторая граница, расходящаяся с основной */
+.tile:focus-visible { outline-offset: -4px; }
+.grid.shape-hex .tile:focus-visible { outline: none; }
 
 /* 1. Квадраты */
 .grid.shape-square { gap: 20px; }
@@ -614,7 +602,18 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 }
 
 .grid.shape-hex .add-tile { background: var(--surface-2); }
-.grid.shape-hex .tile-actions { top: 34px; right: 8px; }
+/* Кнопки как в орбитах — по центру выше иконки, но в пределах соты:
+   на y=14px ширина шестигранника уже ≈49px, а ряд из двух кнопок 18px
+   с зазором 6px — 42px, так что углы не срезаются clip-path */
+.grid.shape-hex .tile-actions {
+  top: 14px;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
+  gap: 6px;
+}
+.grid.shape-hex .tile-act { width: 18px; height: 18px; font-size: 9px; }
 .grid.shape-hex .tile.ghost { visibility: hidden; pointer-events: none; }
 .tile.ghost { visibility: hidden; pointer-events: none; }
 
@@ -691,6 +690,7 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .tile-act:hover { background: rgba(0, 0, 0, 0.78); }
 .delete-btn:hover { background: #e5484d !important; }
 .palette-btn:hover { background: rgba(var(--accent-rgb), 0.95) !important; }
+.edit-btn:hover { background: rgba(var(--accent-rgb), 0.95) !important; }
 
 /* Кнопка добавления */
 .add-tile {
@@ -780,8 +780,17 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   position: absolute;
   top: 0;
   left: 0;
-  padding: 15px 6px 6px;
+  padding: 6px;
   transition: box-shadow 0.2s ease;
+}
+
+/* Маленькая планета (уходит назад): иконка ужимается, чтобы не вылезать */
+.orbit3d-planet.p-sm img,
+.orbit3d-planet.p-sm .tile-letter {
+  width: 18px;
+  height: 18px;
+  font-size: 0.8rem;
+  margin-bottom: 0;
 }
 
 /* У кнопки добавления нет действий сверху — верхний отступ не нужен */
@@ -796,7 +805,27 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 
 .orbit3d-planet img,
 .orbit3d-planet .tile-letter { width: 28px; height: 28px; margin-bottom: 4px; font-size: 0.95rem; }
-.orbit3d-planet .tile-title { font-size: 0.72rem; max-width: 72%; }
+/* Текст внутри планеты на глубине ломается (плитка мельчает, а шрифт
+   остаётся) — убираем его и показываем подсказку под плиткой при наведении */
+.orbit3d-planet .tile-title,
+.orbit3d-planet .add-text { display: none; }
+.orbit3d-hint {
+  position: absolute;
+  z-index: 90;
+  transform: translate(-50%, 0);
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.9);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.orbit3d-hint.show { opacity: 1; }
 .orbit-scene .tile.orbit-planet .tile-title { font-size: 0.7rem; max-width: 72%; }
 .orbit3d-planet .tile-actions,
 .orbit3d-center .tile-actions {
@@ -933,6 +962,44 @@ body.is-dragging * {
   text-transform: uppercase;
   color: var(--text-faint);
 }
+
+/* Порядок виджета — прямо на карточке, видно при наведении */
+.w-order {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.widget:hover .w-order,
+.widget:focus-within .w-order { opacity: 1; }
+
+.w-obtn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-3);
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.w-obtn:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+
+.w-obtn:disabled { opacity: 0.35; cursor: default; }
+.w-obtn:disabled:hover { background: var(--surface-3); color: var(--text-dim); border-color: var(--border); }
 
 .w-body { padding: 0 14px 14px; }
 
@@ -1128,25 +1195,137 @@ body.is-dragging * {
 .notes-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
 .notes-status { font-size: 0.7rem; color: var(--text-faint); }
 
-/* --- Цитата --- */
-.q-text {
-  font-size: 0.9rem;
-  line-height: 1.55;
-  color: var(--text);
-  quotes: none;
+/* --- Калькулятор --- */
+.calc { display: flex; flex-direction: column; gap: 8px; }
+
+.calc-disp {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 8px 11px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: right;
+  cursor: text;
 }
 
-.q-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; gap: 8px; }
-.q-author { font-size: 0.78rem; color: var(--text-faint); }
+.calc-disp:focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.85); outline-offset: 1px; }
+
+.calc-expr {
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+  line-height: 1.25;
+}
+
+.calc-expr.empty { color: var(--text-faint); }
+
+.calc-res {
+  font-size: 1.3rem;
+  font-weight: 750;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.calc-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calc-key {
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, transform 0.08s;
+}
+
+.calc-key:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.calc-key:active { transform: scale(0.95); }
+
+.calc-key.op {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.3);
+}
+
+.calc-key.op:hover { background: rgba(var(--accent-rgb), 0.24); }
+
+.calc-key.eq {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+
+.calc-key.eq:hover { filter: brightness(1.1); background: var(--accent); }
+
+.calc-key.danger { color: #ff6b6b; }
+
+.calc-key.zero { grid-column: span 2; }
 
 /* --- Таймер --- */
+.tmr-time-wrap { position: relative; }
+
 .tmr-time {
   font-size: 2.4rem;
   font-weight: 700;
   text-align: center;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+  cursor: pointer;
+  border-radius: 12px;
+  padding: 2px 8px;
+  transition: background 0.18s, color 0.18s;
 }
+
+.tmr-time:hover { background: var(--surface-3); }
+
+/* Редактирование времени на самом виджете: часы / минуты / секунды
+   отдельными полями — без двоеточий и без «9999 минут» */
+.tmr-edits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tmr-ebox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.tmr-ein {
+  width: 100%;
+  text-align: center;
+  padding: 7px 4px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.tmr-ein::-webkit-outer-spin-button,
+.tmr-ein::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.tmr-elbl { font-size: 0.68rem; color: var(--text-faint); }
 
 .tmr-bar {
   height: 6px;
@@ -1577,6 +1756,65 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
 }
 
 .wset-name { flex: 1; font-size: 0.88rem; font-weight: 650; }
+
+/* Кнопки порядка — теперь .w-obtn прямо на карточке виджета */
+
+/* Редактор точной длительности таймера */
+.dur {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dur-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.dur-in {
+  text-align: center;
+  padding: 8px 6px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.dur-in::-webkit-outer-spin-button,
+.dur-in::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.dur-lbl { font-size: 0.72rem; color: var(--text-faint); }
+
+.dur-presets {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dur-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+
+.dur-chip:hover { color: var(--text); border-color: var(--border-strong); }
+
+.dur-chip.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+}
+
 .wset-body {
   display: flex;
   flex-direction: column;
@@ -1704,22 +1942,6 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
     align-items: flex-start;
   }
   .rail .widget { flex: 1 1 260px; max-width: 380px; }
-
-  /* На узких экранах сетка виджетов превращается в обычную ленту */
-  .rail.layout-grid {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    flex: 1 1 auto;
-    width: 100%;
-    max-width: 760px;
-    max-height: none;
-    overflow: visible;
-    padding: 0;
-    margin: 0;
-    grid-template-columns: none;
-    gap: 16px;
-  }
 }
 
 @media (max-width: 640px) {

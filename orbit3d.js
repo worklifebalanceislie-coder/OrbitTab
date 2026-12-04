@@ -132,7 +132,8 @@ function renderOrbit3D(grid, allElements) {
       const sizeSeed = ((orbitIdx * 7 + i * 13) % 26);
       /* Чётный размер: translate(-50%) даёт целые пиксели — текст и кнопки
          рендерятся резко, без подпиксельного размытия */
-      let size = Math.round((el.classList.contains("add-tile") ? 78 : (70 + sizeSeed)) * sizeK);
+      let size = Math.round((el.classList.contains("add-tile") ? 78 : (70 + sizeSeed)) * sizeK
+        * (typeof cfg !== "undefined" && cfg && cfg.tileScale ? cfg.tileScale : 1));
       if (size % 2) size++;
 
       el.classList.add("orbit3d-planet", "sphere-3d");

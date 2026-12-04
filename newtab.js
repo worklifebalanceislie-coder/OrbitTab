@@ -128,8 +128,8 @@ function selectEngine(engineObj) {
     (engineObj.favIconUrl ? [engineObj.favIconUrl] : []).concat(engineIconUrls(engineObj.name)),
     engineObj.name
   );
-  engineBtn.title = "Поисковик: " + engineObj.name;
-  searchInput.placeholder = "Поиск в " + engineObj.name + "…";
+  engineBtn.title = tr("Поисковик: {0}", engineObj.name);
+  searchInput.placeholder = tr("Поиск в {0}…", engineObj.name);
   engineDropdown.querySelectorAll(".engine-item").forEach(item => {
     item.classList.toggle("active", item.dataset.name === engineObj.name);
   });
@@ -359,7 +359,7 @@ function openAddModal(site) {
   const modal = document.getElementById("add-modal");
   editingSiteId = isEdit ? site.id : null;
   modal.classList.remove("hidden");
-  modal.querySelector("h3").textContent = isEdit ? "Редактировать сайт" : "Добавить сайт";
+  modal.querySelector("h3").textContent = tr(isEdit ? "Редактировать сайт" : "Добавить сайт");
   document.getElementById("site-title").value = isEdit ? (site.title || "") : "";
   document.getElementById("site-url").value = isEdit ? (site.url || "") : "";
   newSiteColor = isEdit ? (site.color || null) : null;
@@ -373,7 +373,7 @@ function openAddModal(site) {
 function closeAddModal() {
   const modal = document.getElementById("add-modal");
   modal.classList.add("hidden");
-  modal.querySelector("h3").textContent = "Добавить сайт";
+  modal.querySelector("h3").textContent = tr("Добавить сайт");
   document.getElementById("site-title").value = "";
   document.getElementById("site-url").value = "";
   newSiteColor = null;
@@ -454,9 +454,9 @@ function buildTileColorPicker(container, api) {
   container.innerHTML = "";
   const wrap = h("div", "tile-color-picker");
 
-  const autoBtn = h("button", "btn btn-ghost tp-auto", "Как у сайта");
+  const autoBtn = h("button", "btn btn-ghost tp-auto", tr("Как у сайта"));
   autoBtn.type = "button";
-  autoBtn.title = "Автоматический цвет сайта";
+  autoBtn.title = tr("Автоматический цвет сайта");
   autoBtn.classList.toggle("active", !api.get());
   autoBtn.addEventListener("click", () => {
     api.set(null);
@@ -485,7 +485,7 @@ function buildTileColorPicker(container, api) {
 
 function openTilePalette(tileEl, site) {
   const pop = document.getElementById("tile-palette");
-  pop.innerHTML = '<div class="tp-title">' + icon("palette", 15) + "<span>Цвет плитки</span></div>";
+  pop.innerHTML = '<div class="tp-title">' + icon("palette", 15) + "<span>" + tr("Цвет плитки") + "</span></div>";
   const holder = h("div", "tp-holder");
   pop.appendChild(holder);
 
@@ -704,8 +704,8 @@ function createSiteTile(site, index) {
 
   const editBtn = h("button", "tile-act edit-btn", icon("edit", 12));
   editBtn.type = "button";
-  editBtn.title = "Редактировать: название, ссылка, цвет";
-  editBtn.setAttribute("aria-label", "Редактировать плитку");
+  editBtn.title = tr("Редактировать: название, ссылка, цвет");
+  editBtn.setAttribute("aria-label", tr("Редактировать плитку"));
   editBtn.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
@@ -714,7 +714,7 @@ function createSiteTile(site, index) {
 
   const delBtn = h("button", "tile-act delete-btn", icon("close", 12));
   delBtn.type = "button";
-  delBtn.title = "Удалить";
+  delBtn.title = tr("Удалить");
   delBtn.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
@@ -840,7 +840,7 @@ function renderSites() {
   const addTile = h("button", "tile add-tile");
   addTile.type = "button";
   addTile.dataset.key = "__add";
-  addTile.innerHTML = '<span class="add-plus">' + icon("plus", 26) + '</span><span class="add-text">Добавить</span>';
+  addTile.innerHTML = '<span class="add-plus">' + icon("plus", 26) + '</span><span class="add-text">' + tr("Добавить") + '</span>';
   addTile.addEventListener("click", () => openAddModal());
   allElements.push(addTile);
 
@@ -858,9 +858,10 @@ function renderSites() {
     return;
   }
 
-  /* Квадраты и шестигранники — ряды */
+  /* Квадраты, шестигранники и пузырьки — ряды */
   const availableWidth = grid.clientWidth || Math.min(window.innerWidth - 40, 860);
-  const tileW = currentShape === "hex" ? 132 : 138;
+  const baseW = currentShape === "hex" ? 132 : currentShape === "bubble" ? 140 : 138;
+  const tileW = baseW * (cfg.tileScale || 1);
   const maxPerRow = Math.max(3, Math.floor(availableWidth / tileW));
   const isStaggered = currentShape === "hex";
 
@@ -923,7 +924,7 @@ function handleSaveSite() {
       saveSites();
       closeAddModal();
       ensureSiteColors();
-      toast("Плитка обновлена");
+      toast(tr("Плитка обновлена"));
       return;
     }
   }
@@ -951,7 +952,7 @@ document.getElementById("add-modal").addEventListener("click", e => {
    10. ФОРМА ПЛИТОК
    ============================================================ */
 function applyTileShape(shape) {
-  const valid = ["square", "circle", "hex", "orbit3d"];
+  const valid = ["square", "circle", "hex", "orbit3d", "bubble"];
   currentShape = valid.includes(shape) ? shape : "square";
   cfg.tileShape = currentShape;
 
@@ -965,6 +966,21 @@ function applyTileShape(shape) {
 async function saveTileShape(shape) {
   applyTileShape(shape);
   saveCfg();
+}
+
+/* Масштаб плиток: живо меняет CSS-переменную, сетку перерисовываем
+   с дебаунсом (пересчёт плиток в ряд зависит от ширины) */
+let _tileScaleTimer = null;
+function applyTileScale(v) {
+  const n = Math.max(0.7, Math.min(1.5, Number(v) || 1));
+  cfg.tileScale = n;
+  document.documentElement.style.setProperty("--tile-scale", String(n));
+  saveCfg();
+  if (_tileScaleTimer) clearTimeout(_tileScaleTimer);
+  _tileScaleTimer = setTimeout(() => {
+    _tileScaleTimer = null;
+    renderSites();
+  }, 160);
 }
 
 /* ============================================================
@@ -1003,7 +1019,7 @@ function sectionBlock(id, title) {
   head.type = "button";
   head.setAttribute("aria-expanded", "true");
   head.innerHTML =
-    '<span class="sec-title">' + title + "</span>" +
+    '<span class="sec-title">' + tr(title) + "</span>" +
     '<svg class="sec-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"' +
     ' stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M6 9l6 6 6-6"/></svg>';
@@ -1025,9 +1041,9 @@ function sectionBlock(id, title) {
 
 function field(labelText, control, hint) {
   const f = h("div", "field");
-  if (labelText) f.appendChild(h("div", "field-label", labelText));
+  if (labelText) f.appendChild(h("div", "field-label", tr(labelText)));
   f.appendChild(control);
-  if (hint) f.appendChild(h("div", "field-hint", hint));
+  if (hint) f.appendChild(h("div", "field-hint", tr(hint)));
   return f;
 }
 
@@ -1035,7 +1051,7 @@ function segment(options, value, onChange) {
   const wrap = h("div", "seg");
   const btns = [];
   options.forEach(o => {
-    const b = h("button", "seg-btn", o.t);
+    const b = h("button", "seg-btn", tr(o.t));
     b.type = "button";
     b.addEventListener("click", () => {
       btns.forEach(x => x.classList.remove("active"));
@@ -1049,6 +1065,33 @@ function segment(options, value, onChange) {
     btns.forEach((b, i) => b.classList.toggle("active", options[i].v === v));
   };
   wrap.setValue(value);
+  return wrap;
+}
+
+/* Ползунок с живым значением справа */
+function rangeSlider(value, min, max, step, onChange) {
+  const wrap = h("div", "range-row");
+  const input = document.createElement("input");
+  input.type = "range";
+  input.className = "range-slider";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  const out = h("span", "range-out");
+  const show = v => {
+    const n = Number(v);
+    out.textContent = Math.round(n * 100) + "%";
+    const pct = ((n - min) / (max - min)) * 100;
+    input.style.setProperty("--fill", pct.toFixed(1) + "%");
+  };
+  show(value);
+  input.addEventListener("input", () => {
+    show(input.value);
+    onChange(Number(input.value));
+  });
+  wrap.append(input, out);
+  wrap.setValue = v => { input.value = String(v); show(v); };
   return wrap;
 }
 
@@ -1078,7 +1121,7 @@ function swatches(colors, value, onChange, perRow) {
     b.type = "button";
     b.style.background = c;
     b.title = c;
-    b.setAttribute("aria-label", "Цвет " + c);
+    b.setAttribute("aria-label", tr("Цвет {0}", c));
     b.addEventListener("click", () => {
       btns.forEach(x => x.classList.remove("active"));
       b.classList.add("active");
@@ -1099,7 +1142,7 @@ function colorWell(label, value, onChange) {
   const wrap = h("button", "color-well");
   wrap.type = "button";
   const chip = h("span", "chip");
-  const text = h("span", "cw-label", label);
+  const text = h("span", "cw-label", tr(label));
   const hexLabel = h("span", "cw-hex", "");
   const input = document.createElement("input");
   input.type = "color";
@@ -1125,7 +1168,7 @@ function colorWell(label, value, onChange) {
 }
 
 function actionButton(s) {
-  const b = h("button", "btn btn-ghost btn-block", icon(s.icon || "refresh", 15) + "<span>" + s.label + "</span>");
+  const b = h("button", "btn btn-ghost btn-block", icon(s.icon || "refresh", 15) + "<span>" + tr(s.label) + "</span>");
   b.type = "button";
   b.addEventListener("click", () => runAction(s.act));
   return b;
@@ -1140,11 +1183,11 @@ function fileZone() {
     const prev = h("div", "filepreview");
     const img = document.createElement("img");
     img.src = value;
-    img.alt = "Предпросмотр фона";
+    img.alt = tr("Предпросмотр фона");
     const info = h("div", "fp-info");
-    info.appendChild(h("div", "fp-name", cfg.bgName || "Своё изображение"));
-    info.appendChild(h("div", "fp-hint", "Изображение фона"));
-    const remove = h("button", "btn btn-ghost", icon("trash", 14) + "<span>Убрать</span>");
+    info.appendChild(h("div", "fp-name", cfg.bgName || tr("Своё изображение")));
+    info.appendChild(h("div", "fp-hint", tr("Изображение фона")));
+    const remove = h("button", "btn btn-ghost", icon("trash", 14) + "<span>" + tr("Убрать") + "</span>");
     remove.type = "button";
     remove.addEventListener("click", () => {
       cfg.bg = "";
@@ -1152,7 +1195,7 @@ function fileZone() {
       saveCfg(true);
       applyBackground();
       refreshBgSection();
-      toast("Фон сброшен на тему по умолчанию");
+      toast(tr("Фон сброшен на тему по умолчанию"));
     });
     prev.append(img, info, remove);
     wrap.appendChild(prev);
@@ -1160,7 +1203,7 @@ function fileZone() {
   }
 
   const zone = h("label", "filezone");
-  zone.innerHTML = icon("upload", 22) + "<span><b>Выберите изображение</b><br>или перетащите файл сюда</span>";
+  zone.innerHTML = icon("upload", 22) + "<span><b>" + tr("Выберите изображение") + "</b><br>" + tr("или перетащите файл сюда") + "</span>";
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";
@@ -1214,10 +1257,10 @@ async function fileToDataUrl(file) {
 
 async function pickBackgroundImage(file) {
   if (!file || file.type.indexOf("image/") !== 0) {
-    toast("Нужен файл изображения");
+    toast(tr("Нужен файл изображения"));
     return;
   }
-  toast("Обрабатываем изображение…");
+  toast(tr("Обрабатываем изображение…"));
   try {
     const data = await fileToDataUrl(file);
     cfg.bg = data;
@@ -1225,9 +1268,9 @@ async function pickBackgroundImage(file) {
     saveCfg(true);
     applyBackground();
     refreshBgSection();
-    toast("Фон обновлён");
+    toast(tr("Фон обновлён"));
   } catch (e) {
-    toast("Не удалось загрузить изображение");
+    toast(tr("Не удалось загрузить изображение"));
   }
 }
 
@@ -1238,16 +1281,16 @@ function buildCityControl() {
   const row = h("div", "city-row");
   const input = h("input", "input");
   input.type = "text";
-  input.placeholder = "Например, Казань";
+  input.placeholder = tr("Например, Казань");
   input.value = w.city || "";
-  input.setAttribute("aria-label", "Город");
+  input.setAttribute("aria-label", tr("Город"));
 
-  const btn = h("button", "btn btn-ghost", "Найти");
+  const btn = h("button", "btn btn-ghost", tr("Найти"));
   btn.type = "button";
 
   const results = h("div", "city-results");
   const status = h("div", "field-hint",
-    w.city ? "Сейчас: <b>" + w.city + "</b>" : "Введите название и выберите из списка");
+    w.city ? tr("Сейчас: <b>{0}</b>", w.city) : tr("Введите название и выберите из списка"));
 
   async function search() {
     const q = input.value.trim();
@@ -1263,7 +1306,7 @@ function buildCityControl() {
       const j = await res.json();
       if (reqId !== search.reqId) return; /* устаревший запрос — его результат не нужен */
       const list = (j.results || []).slice(0, 8);
-      if (!list.length) { status.textContent = "Ничего не найдено"; return; }
+      if (!list.length) { status.textContent = tr("Ничего не найдено"); return; }
       /* У одинаковых названий разные координаты, но подпись одна — дедупликация */
       const seen = new Set();
       let shown = 0;
@@ -1284,18 +1327,18 @@ function buildCityControl() {
           w.fetchedAt = 0;
           saveCfg(true);
           results.innerHTML = "";
-          status.innerHTML = "Сохранено: <b>" + label + "</b>";
+          status.innerHTML = tr("Сохранено: <b>{0}</b>", label);
           fetchWeather().then(() => rerenderWidget("weather"));
         });
         results.appendChild(b);
       }
-      status.textContent = "Выберите из списка:";
+      status.textContent = tr("Выберите из списка:");
     } catch (e) {
-      status.textContent = "Сервис недоступен — проверьте подключение";
+      status.textContent = tr("Сервис недоступен — проверьте подключение");
     } finally {
       if (reqId === search.reqId) {
         btn.disabled = false;
-        btn.textContent = "Найти";
+        btn.textContent = tr("Найти");
       }
     }
   }
@@ -1324,8 +1367,8 @@ function bgSection(container) {
       syncDrawer();
     }, 4)));
   drawerRefs.presets.querySelectorAll(".swatch").forEach((b, i) => {
-    b.title = BG_PRESETS[i].name;
-    b.setAttribute("aria-label", BG_PRESETS[i].name);
+    b.title = tr(BG_PRESETS[i].name);
+    b.setAttribute("aria-label", tr(BG_PRESETS[i].name));
   });
 
   container.appendChild(field("Свой цвет", drawerRefs.bgWell = colorWell(
@@ -1336,7 +1379,7 @@ function bgSection(container) {
 
   container.appendChild(field("Изображение", fileZone()));
 
-  const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>Сбросить фон</span>");
+  const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>" + tr("Сбросить фон") + "</span>");
   reset.type = "button";
   reset.addEventListener("click", () => {
     cfg.bg = "";
@@ -1344,7 +1387,7 @@ function bgSection(container) {
     saveCfg(true);
     applyBackground();
     refreshBgSection();
-    toast("Фон сброшен");
+    toast(tr("Фон сброшен"));
   });
   container.appendChild(reset);
 }
@@ -1374,7 +1417,7 @@ function tileColorSection(container) {
       v => { cfg.tileColor = normHex(v) || cfg.tileColor; saveCfg(true); renderSites(); syncDrawer(); }
     ));
   } else {
-    const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>Сбросить определённые цвета</span>");
+    const reset = h("button", "btn btn-ghost btn-block", icon("refresh", 15) + "<span>" + tr("Сбросить определённые цвета") + "</span>");
     reset.type = "button";
     reset.addEventListener("click", () => {
       cfg.siteColors = {};
@@ -1382,7 +1425,7 @@ function tileColorSection(container) {
       saveCfg(true);
       renderSites();
       ensureSiteColors();
-      toast("Цвета сайтов будут определены заново");
+      toast(tr("Цвета сайтов будут определены заново"));
     });
     container.appendChild(reset);
   }
@@ -1405,14 +1448,19 @@ function widgetRailSide(id) {
   return w && w.side === "left" ? "left" : "right";
 }
 
-/* Индекс ближайшего виджета ТОЙ ЖЕ стороны в направлении dir (-1 — нет) */
+/* Индекс ближайшего виджета ТОЙ ЖЕ стороны в направлении dir (-1 — нет).
+   Выключенные виджеты пропускаем: перестановка с невидимым ничего не
+   меняет на экране — кнопка в такую сторону просто гаснет. */
 function railMoveIndex(id, dir) {
   const order = cfg.widgetOrder;
   const i = order.indexOf(id);
   const side = widgetRailSide(id);
   if (i < 0 || !side) return -1;
   for (let j = i + dir; j >= 0 && j < order.length; j += dir) {
-    if (widgetRailSide(order[j]) === side) return j;
+    if (widgetRailSide(order[j]) !== side) continue;
+    const nw = cfg.widgets[order[j]];
+    if (nw && nw.on === false) continue;
+    return j;
   }
   return -1;
 }
@@ -1461,13 +1509,13 @@ function durationEditor(totalSec, onChange) {
     wrap.appendChild(box);
     return inp;
   };
-  const hIn = mkInput("часов", 99);
-  const mIn = mkInput("минут", 59);
-  const sIn = mkInput("секунд", 59);
+  const hIn = mkInput(tr("часов"), 99);
+  const mIn = mkInput(tr("минут"), 59);
+  const sIn = mkInput(tr("секунд"), 59);
 
   const presets = h("div", "dur-presets");
   const chips = PRESETS.map(v => {
-    const b = h("button", "dur-chip", v >= 3600 ? (v / 3600) + " час" : (v / 60) + " мин");
+    const b = h("button", "dur-chip", v >= 3600 ? tr("{0} час", v / 3600) : tr("{0} мин", v / 60));
     b.type = "button";
     b.addEventListener("click", () => {
       totalSec = v;
@@ -1596,6 +1644,10 @@ function onWidgetSetting(id, key, value) {
     rerenderWidget("timer");
   } else if (id === "calc") {
     rerenderWidget("calc");
+  } else if (id === "currency") {
+    /* Перерисовка только перерисовывает — не ворёт фокус из поля суммы */
+    if (key === "refreshMin") fetchCurRates(false);
+    curPaint();
   }
 }
 
@@ -1615,13 +1667,26 @@ function buildDrawer() {
   ), "Влияет на панели, виджеты и эту панель настроек"));
 
   const accentField = h("div", "field");
-  accentField.appendChild(h("div", "field-label", "Акцентный цвет"));
+  accentField.appendChild(h("div", "field-label", tr("Акцентный цвет")));
   const accentSw = swatches(ACCENT_PRESETS, cfg.accent, v => setAccent(v), 5);
   const accentWell = colorWell("Свой цвет", cfg.accent, v => setAccent(v));
   accentField.append(accentSw, accentWell);
   drawerRefs.accentSw = accentSw;
   drawerRefs.accentWell = accentWell;
   sLook.body.appendChild(accentField);
+
+  /* Язык интерфейса. Словарь применяется на старте скриптов, поэтому
+     после смены языка вкладку перезагружаем — переводится всё разом. */
+  sLook.body.appendChild(field("Язык", segment(
+    [{ v: "ru", t: "Русский" }, { v: "en", t: "English" }],
+    cfg.lang || "ru",
+    v => {
+      if (v === (cfg.lang || "ru")) return;
+      cfg.lang = v;
+      saveCfg(true);
+      location.reload();
+    }
+  ), "Интерфейс и форматы дат"));
 
   function setAccent(v) {
     const n = normHex(v);
@@ -1645,10 +1710,15 @@ function buildDrawer() {
   body.appendChild(sTiles.sec);
   sTiles.body.appendChild(field("Форма", drawerRefs.shape = segment(
     [{ v: "square", t: "Квадраты" }, { v: "circle", t: "Орбиты" },
-     { v: "hex", t: "Соты" }, { v: "orbit3d", t: "Космос 3D" }],
+     { v: "hex", t: "Соты" }, { v: "bubble", t: "Пузырьки" },
+     { v: "orbit3d", t: "Космос 3D" }],
     cfg.tileShape,
     v => saveTileShape(v)
   )));
+  sTiles.body.appendChild(field("Размер", drawerRefs.tileScale = rangeSlider(
+    cfg.tileScale || 1, 0.7, 1.5, 0.05,
+    v => applyTileScale(v)
+  ), "Масштаб плиток: от 70% до 150% от базового размера"));
   const tileBox = h("div", "stack");
   tileBox.id = "tile-color-section";
   sTiles.body.appendChild(tileBox);
@@ -1661,33 +1731,80 @@ function buildDrawer() {
     [{ v: "column", t: "Колонка" }, { v: "split", t: "По сторонам" }],
     cfg.railLayout || "split",
     v => { cfg.railLayout = v; saveCfg(true); applyRailLayout(); renderWidgets(); }
-  ), "Колонка — все рельс-виджеты справа. По сторонам — календарь, заметки, калькулятор и таймер распределяются между левым и правым рельсами (см. «Сторона» у каждого виджета)"));
+  ), "Колонка — все рельс-виджеты справа. По сторонам — календарь, заметки, калькулятор, конвертер и таймер распределяются между левым и правым рельсами (см. «Сторона» у каждого виджета)"));
 
   const widgetList = h("div", "widget-settings");
   const railWidgetIds = WIDGETS.map(d => d.id).filter(id => id !== "clock" && id !== "weather");
 
   /* Порядок задаётся кнопками ↑/↓ прямо на карточках виджетов (при наведении) */
+  /* Аккордеон: раскрыт может быть только один виджет за раз */
+  const wsetSetters = [];
   orderedWidgets().forEach(def => {
     const w = cfg.widgets[def.id];
     if (!w) return;
 
+    /* Аккордеон: настройки каждого виджета по умолчанию свёрнуты —
+       иначе десятки кнопок и сегментов смешиваются в одну кашу */
+    let open = false;
     const card = h("div", "wset");
     card.dataset.widget = def.id;
     const head = h("div", "wset-head");
-    head.innerHTML = '<span class="w-icon">' + icon(def.icon, 16) + '</span><span class="wset-name">' + def.name + "</span>";
+    head.innerHTML = '<span class="w-icon">' + icon(def.icon, 16) + '</span><span class="wset-name">' + tr(def.name) + "</span>";
+    head.setAttribute("role", "button");
+    head.setAttribute("tabindex", "0");
+    head.setAttribute("aria-expanded", "false");
+
+    /* Раскрытие через общий реестр: перед открытием этого виджета
+       закрываются все остальные */
+    const setOpen = v => { open = v; syncOpen(); };
+    wsetSetters.push(setOpen);
 
     const tgl = toggleSwitch(!!w.on, on => {
       w.on = on;
       saveCfg(true);
       renderWidgets();
-      bodyEl.classList.toggle("hidden", !on);
+      if (on) { /* включил — сразу раскрываем, остальные закрываем */
+        wsetSetters.forEach(fn => { if (fn !== setOpen) fn(false); });
+        open = true;
+      }
+      syncOpen();
     });
+    /* Тумблер — отдельная зона: клик по нему не раскрывает карточку */
+    tgl.addEventListener("click", e => e.stopPropagation());
     head.appendChild(tgl);
+
+    const chev = h("span", "wset-chev");
+    chev.innerHTML = icon("chevron", 16);
+    head.appendChild(chev);
     card.appendChild(head);
 
     const bodyEl = h("div", "wset-body");
-    bodyEl.classList.toggle("hidden", !w.on);
     bodyEl.appendChild(buildWidgetSettings(def));
+
+    const syncOpen = () => {
+      const show = open && !!w.on;
+      bodyEl.classList.toggle("hidden", !show);
+      card.classList.toggle("open", show);
+      head.setAttribute("aria-expanded", show ? "true" : "false");
+    };
+    head.addEventListener("click", e => {
+      if (e.target.closest(".switch")) return;
+      const next = !open;
+      if (next) wsetSetters.forEach(fn => { if (fn !== setOpen) fn(false); });
+      open = next;
+      syncOpen();
+    });
+    head.addEventListener("keydown", e => {
+      if (e.target.closest(".switch")) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const next = !open;
+        if (next) wsetSetters.forEach(fn => { if (fn !== setOpen) fn(false); });
+        open = next;
+        syncOpen();
+      }
+    });
+    syncOpen();
 
     /* Сторона рельса — только для виджетов, живущих в рельсе */
     if (railWidgetIds.includes(def.id)) {
@@ -1707,12 +1824,12 @@ function buildDrawer() {
   const sAbout = sectionBlock("about", "О проекте");
   body.appendChild(sAbout.sec);
   sAbout.body.appendChild(h("div", "field-hint about",
-    "OrbitTab " + APP_VERSION + " — новая вкладка с виджетами, авто-цветом плиток и4 режимами сетки."));
+    tr("OrbitTab {0} — новая вкладка с виджетами, авто-цветом плиток и 4 режимами сетки.", APP_VERSION)));
 
-  const resetAll = h("button", "btn btn-ghost btn-block", icon("trash", 15) + "<span>Сбросить все настройки</span>");
+  const resetAll = h("button", "btn btn-ghost btn-block", icon("trash", 15) + "<span>" + tr("Сбросить все настройки") + "</span>");
   resetAll.type = "button";
   resetAll.addEventListener("click", () => {
-    if (!confirm("Сбросить все настройки OrbitTab? Закладки останутся.")) return;
+    if (!confirm(tr("Сбросить все настройки OrbitTab? Закладки останутся."))) return;
     cfg = cloneDefaults();
     saveCfg(true);
     applyTheme();
@@ -1721,7 +1838,7 @@ function buildDrawer() {
     renderWidgets();
     renderSites();
     ensureSiteColors();
-    toast("Настройки сброшены");
+    toast(tr("Настройки сброшены"));
   });
   sAbout.body.appendChild(resetAll);
 
@@ -1751,6 +1868,7 @@ function syncDrawer() {
   if (r.presets) r.presets.setValue(cfg.bg);
   if (r.bgWell) r.bgWell.setValue(isColorValue(cfg.bg) ? cfg.bg : "");
   if (r.shape) r.shape.setValue(cfg.tileShape);
+  if (r.tileScale) r.tileScale.setValue(cfg.tileScale || 1);
   if (r.tileMode) r.tileMode.setValue(cfg.tileColorMode);
   if (r.tileSw) r.tileSw.setValue(cfg.tileColor);
   if (r.tileWell) r.tileWell.setValue(cfg.tileColor);
@@ -1806,26 +1924,26 @@ function scheduleSnap() {
 
 function runAction(act) {
   if (act === "weather-geo") {
-    if (!navigator.geolocation) { toast("Геолокация не поддерживается"); return; }
-    toast("Запрашиваем местоположение…");
+    if (!navigator.geolocation) { toast(tr("Геолокация не поддерживается")); return; }
+    toast(tr("Запрашиваем местоположение…"));
     navigator.geolocation.getCurrentPosition(pos => {
       const w = cfg.widgets.weather;
       w.lat = Number(pos.coords.latitude.toFixed(4));
       w.lon = Number(pos.coords.longitude.toFixed(4));
-      w.city = "Моё местоположение";
+      w.city = tr("Моё местоположение");
       w.data = null;
       w.fetchedAt = 0;
       saveCfg(true);
       buildDrawer();
       fetchWeather().then(() => rerenderWidget("weather"));
-    }, () => toast("Доступ к геолокации запрещён"), { timeout: 10000 });
+    }, () => toast(tr("Доступ к геолокации запрещён")), { timeout: 10000 });
     return;
   }
   if (act === "notes-clear") {
     cfg.widgets.notes.text = "";
     saveCfg(true);
     rerenderWidget("notes");
-    toast("Заметки очищены");
+    toast(tr("Заметки очищены"));
     return;
   }
 }
@@ -1867,6 +1985,7 @@ function bindShell() {
   try { await loadSites(); } catch (e) { sites = normalizeSites(defaultSites); renderSites(); }
 
   applyTileShape(cfg.tileShape);
+  document.documentElement.style.setProperty("--tile-scale", String(cfg.tileScale || 1));
   renderWidgets();
   startWidgetTicker();
   initWeather();

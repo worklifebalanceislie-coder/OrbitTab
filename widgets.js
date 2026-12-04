@@ -1,6 +1,6 @@
 /* ============================================================
    OrbitTab · widgets.js — система виджетов
-   Часы, Календарь, Погода, Заметки, Калькулятор, Таймер
+   Часы, Календарь, Погода, Заметки, Калькулятор, Конвертер валют, Таймер
    ============================================================ */
 "use strict";
 
@@ -10,6 +10,9 @@ const _calState = { offset: 0, dayKey: "" };
 const _timerState = { left: 0, running: false, endAt: 0, total: 0, finished: false };
 let _wxLoading = false;
 let _wxFailAt = 0;
+let _curLoading = false;
+let _curFailAt = 0;
+let _curMenuClose = null; /* закрыть открытое меню конвертера (перерисовка виджета) */
 let _clockRefs = null;
 let _timerAudio = null;
 
@@ -56,7 +59,7 @@ function renderWidgets() {
     card.innerHTML =
       '<div class="widget-head">' +
         '<span class="w-icon">' + icon(def.icon, 17) + "</span>" +
-        '<span class="w-name">' + def.name + "</span>" +
+        '<span class="w-name">' + tr(def.name) + "</span>" +
       "</div>" +
       '<div class="w-body"></div>';
 
@@ -69,7 +72,7 @@ function renderWidgets() {
         const b = h("button", "w-obtn", sym);
         b.type = "button";
         b.title = lbl;
-        b.setAttribute("aria-label", def.name + ": " + lbl.toLowerCase());
+        b.setAttribute("aria-label", tr(def.name) + ": " + tr(lbl).toLowerCase());
         /* Гасим, если в этом рельсе дальше двигаться некуда */
         if (typeof railMoveIndex === "function" && railMoveIndex(def.id, dir) < 0) b.disabled = true;
         b.addEventListener("click", e => {
@@ -79,7 +82,7 @@ function renderWidgets() {
         });
         return b;
       };
-      box.append(mk(-1, "Выше", "↑"), mk(1, "Ниже", "↓"));
+      box.append(mk(-1, tr("Выше"), "↑"), mk(1, tr("Ниже"), "↓"));
       order.appendChild(box);
     }
 
@@ -166,7 +169,7 @@ function analogClockSvg() {
       '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '"/>';
   }
   return '<div class="cw-analog-wrap">' +
-    '<svg class="cw-analog" viewBox="0 0 160 160" role="img" aria-label="Аналоговые часы">' +
+    '<svg class="cw-analog" viewBox="0 0 160 160" role="img" aria-label="' + tr("Аналоговые часы") + '">' +
       '<circle class="ac-face" cx="80" cy="80" r="76"/>' + ticks +
       '<line class="cw-hand ac-hour" x1="80" y1="80" x2="80" y2="42"/>' +
       '<line class="cw-hand ac-min" x1="80" y1="80" x2="80" y2="26"/>' +
@@ -226,7 +229,7 @@ WIDGETS.push({
     }
 
     if (_clockRefs.date) {
-      const text = now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+      const text = now.toLocaleDateString(langTag(), { weekday: "long", day: "numeric", month: "long" });
       if (_clockRefs.date.textContent !== text) _clockRefs.date.textContent = text;
     }
   },
@@ -276,17 +279,17 @@ WIDGETS.push({
       cells += '<div class="' + cls + '">' + label + "</div>";
     }
 
-    const title = view.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+    const title = view.toLocaleDateString(langTag(), { month: "long", year: "numeric" });
 
     body.innerHTML =
       '<div class="cal-head">' +
-        '<button type="button" class="cal-nav" data-dir="-1" aria-label="Предыдущий месяц">' + icon("chevronLeft", 14) + "</button>" +
+        '<button type="button" class="cal-nav" data-dir="-1" aria-label="' + tr("Предыдущий месяц") + '">' + icon("chevronLeft", 14) + "</button>" +
         '<span class="cal-title">' + title + "</span>" +
-        '<button type="button" class="cal-nav" data-dir="1" aria-label="Следующий месяц">' + icon("chevronRight", 14) + "</button>" +
+        '<button type="button" class="cal-nav" data-dir="1" aria-label="' + tr("Следующий месяц") + '">' + icon("chevronRight", 14) + "</button>" +
       "</div>" +
-      '<div class="cal-grid cal-dow">' + labels.map(l => "<span>" + l + "</span>").join("") + "</div>" +
+      '<div class="cal-grid cal-dow">' + labels.map(l => "<span>" + tr(l) + "</span>").join("") + "</div>" +
       '<div class="cal-grid cal-days">' + cells + "</div>" +
-      '<div class="cal-foot"><span class="cal-dot"></span> сегодня</div>';
+      '<div class="cal-foot"><span class="cal-dot"></span> ' + tr("сегодня") + "</div>";
 
     body.querySelectorAll(".cal-nav").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -315,7 +318,8 @@ const WMO = {
 };
 
 function wmoInfo(code) {
-  return WMO[code] || ["🌡", "Погода"];
+  const e = WMO[code] || ["🌡", "Погода"];
+  return [e[0], tr(e[1])];
 }
 
 async function fetchWeather() {
@@ -403,8 +407,8 @@ WIDGETS.push({
       body.innerHTML =
         '<div class="w-empty">' +
           '<div class="w-empty-icon">' + icon("location", 22) + "</div>" +
-          "<p>Город не выбран</p>" +
-          '<button type="button" class="btn btn-ghost" data-act="open-weather-settings">Выбрать город</button>' +
+          "<p>" + tr("Город не выбран") + "</p>" +
+          '<button type="button" class="btn btn-ghost" data-act="open-weather-settings">' + tr("Выбрать город") + "</button>" +
         "</div>";
       const b = body.querySelector("[data-act=open-weather-settings]");
       if (b) b.addEventListener("click", () => { openDrawer("weather"); });
@@ -412,13 +416,13 @@ WIDGETS.push({
     }
 
     if (!w.data) {
-      body.innerHTML = '<div class="w-loading"><span class="spinner"></span> Загружаем погоду…</div>';
+      body.innerHTML = '<div class="w-loading"><span class="spinner"></span> ' + tr("Загружаем погоду…") + "</div>";
       fetchWeather();
       return;
     }
 
     const info = wmoInfo(w.data.code);
-    const city = w.city || "Ваше местоположение";
+    const city = tr(w.city || "Ваше местоположение");
     const t = w.data;
     const minmax = (t.min != null && t.max != null)
       ? '<span class="wx-chip">' + t.min + "° / " + t.max + "°</span>"
@@ -434,7 +438,7 @@ WIDGETS.push({
       "</div>" +
       '<div class="wx-desc">' + info[1] + "</div>" +
       '<div class="wx-meta">' +
-        '<span class="wx-chip">Ощущается ' + t.feels + "°</span>" +
+        '<span class="wx-chip">' + tr("Ощущается {0}°", t.feels) + "</span>" +
         minmax +
         '<span class="wx-chip">💧 ' + t.humidity + "%</span>" +
         '<span class="wx-chip">💨 ' + t.wind + "</span>" +
@@ -455,29 +459,30 @@ WIDGETS.push({
   ],
   render(body, w) {
     body.innerHTML =
-      '<textarea class="notes-area" spellcheck="true" placeholder="Быстрая заметка…&#10;Список дел, идеи, ссылки"></textarea>' +
-      '<div class="notes-foot"><span class="notes-status">Сохранено</span></div>';
+      '<textarea class="notes-area" spellcheck="true"></textarea>' +
+      '<div class="notes-foot"><span class="notes-status">' + tr("Сохранено") + "</span></div>";
 
     const area = body.querySelector(".notes-area");
+    area.placeholder = tr("Быстрая заметка…\nСписок дел, идеи, ссылки");
     const status = body.querySelector(".notes-status");
     area.value = w.text || "";
-    if ((w.text || "").length) status.textContent = area.value.split("\n").length + " стр.";
+    if ((w.text || "").length) status.textContent = tr("{0} стр.", area.value.split("\n").length);
 
     let timer = null;
     const persist = () => {
       w.text = area.value;
-      status.textContent = w.autosave ? "Сохранено" : "Не сохранено (авто выкл.)";
+      status.textContent = tr(w.autosave ? "Сохранено" : "Не сохранено (авто выкл.)");
       if (w.autosave) saveCfg();
     };
     area.addEventListener("input", () => {
-      status.textContent = "Ввод…";
+      status.textContent = tr("Ввод…");
       if (timer) clearTimeout(timer);
       timer = setTimeout(persist, 500);
     });
     area.addEventListener("blur", () => {
       if (timer) clearTimeout(timer);
       w.text = area.value;
-      status.textContent = "Сохранено";
+      status.textContent = tr("Сохранено");
       saveCfg(true);
     });
   },
@@ -562,7 +567,7 @@ WIDGETS.push({
 
     body.innerHTML =
       '<div class="calc">' +
-        '<div class="calc-disp" tabindex="0" role="group" aria-label="Калькулятор">' +
+        '<div class="calc-disp" tabindex="0" role="group" aria-label="' + tr("Калькулятор") + '">' +
           '<div class="calc-expr"></div>' +
           '<div class="calc-res"></div>' +
         "</div>" +
@@ -651,7 +656,385 @@ WIDGETS.push({
 });
 
 /* ============================================================
-   6. ТАЙМЕР
+   6. КОНВЕРТЕР ВАЛЮТ
+   ============================================================ */
+const CUR_CODES = [
+  "USD", "EUR", "RUB", "GBP", "CNY", "JPY", "CHF", "CAD", "AUD", "NZD",
+  "PLN", "UAH", "KZT", "BYN", "AMD", "GEL", "TRY", "AZN", "UZS", "KGS",
+  "TJS", "TMT", "MDL", "INR", "KRW", "SGD", "HKD", "THB", "MYR", "IDR",
+  "VND", "PKR", "BDT", "SEK", "NOK", "DKK", "CZK", "HUF", "RON", "BGN",
+  "ILS", "SAR", "AED", "EGP", "ZAR", "BRL", "MXN", "ARS", "CLP", "COP",
+];
+
+let _curNames = null;
+function curName(code) {
+  if (_curNames === null) {
+    try { _curNames = new Intl.DisplayNames([langTag()], { type: "currency" }); }
+    catch (e) { _curNames = false; }
+  }
+  if (!_curNames) return code;
+  let n = "";
+  try { n = _curNames.of(code) || ""; } catch (e) { n = ""; }
+  if (!n || n === code) return code;
+  /* Intl в ru даёт «доллар США» — в списке с заглавной буквы */
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
+/* «1 234,56» / «1234.56» / «.5» → число; null — мусор */
+function curParseAmount(str) {
+  const s = String(str == null ? "" : str).trim().replace(/\s+/g, "").replace(/,/g, ".");
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+/* Результат — через Intl, чтобы был символ валюты (₽, $, €) */
+function curFormat(n, code, prec) {
+  if (!isFinite(n)) return "";
+  try {
+    const opt = { style: "currency", currency: code };
+    if (prec > 0) { opt.minimumFractionDigits = prec; opt.maximumFractionDigits = prec; }
+    else { opt.minimumFractionDigits = 0; opt.maximumFractionDigits = 4; }
+    return new Intl.NumberFormat(langTag(), opt).format(n);
+  } catch (e) {
+    return calcFormat(prec > 0 ? Number(n.toFixed(prec)) : n) + " " + code;
+  }
+}
+
+/* Курс для строки «1 USD = 92,34 RUB» — без хвостов мусора */
+function curRateFmt(r) {
+  if (!isFinite(r)) return "";
+  if (r >= 1000) return calcFormat(Number(r.toFixed(0)));
+  if (r >= 1) return calcFormat(Number(r.toFixed(2)));
+  return calcFormat(Number(r.toPrecision(4)));
+}
+
+/* Перерисовка без rerenderWidget — не ворёт фокус из поля суммы */
+function curPaint() {
+  const b = document.querySelector('.widget[data-widget="currency"] .w-body');
+  if (b && b._curPaint) b._curPaint();
+}
+
+/* Курсы: open.er-api.com (без ключа), базовая валюта USD.
+   Кэш в cfg.widgets.currency.cache, TTL — refreshMin часов (0 = вручную). */
+async function fetchCurRates(force) {
+  const w = cfg && cfg.widgets && cfg.widgets.currency;
+  if (!w || _curLoading) return;
+  const rates = w.cache && w.cache.rates;
+  const have = !!(rates && rates.USD);
+  if (!force) {
+    const fresh = have && w.refreshMin > 0 &&
+      Date.now() - (w.cache.fetchedAt || 0) < w.refreshMin * 3600000;
+    if (fresh) return;
+    if (!have && Date.now() - _curFailAt < 60000) return; /* после сбоя — не чаще раза в минуту */
+    if (have && !(w.refreshMin > 0)) return;               /* «Вручную» — только по кнопке */
+  }
+  _curLoading = true;
+  curPaint();
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD");
+    const j = await res.json();
+    if (!j || j.result !== "success" || !j.rates || !j.rates.USD) throw new Error("bad payload");
+    w.cache = {
+      rates: j.rates,
+      fetchedAt: Date.now(),
+      ts: j.time_last_update_unix || Math.floor(Date.now() / 1000),
+    };
+    _curFailAt = 0;
+    saveCfg(true);
+  } catch (e) {
+    _curFailAt = Date.now(); /* сеть недоступна — показываем кэш, повтор через минуту */
+  } finally {
+    _curLoading = false;
+    curPaint();
+  }
+}
+
+WIDGETS.push({
+  id: "currency",
+  name: "Конвертер",
+  icon: "exchange",
+  settings: [
+    { type: "segment", key: "prec", label: "Знаков после запятой",
+      options: [{ v: 0, t: "Авто" }, { v: 2, t: "2" }, { v: 4, t: "4" }] },
+    { type: "segment", key: "refreshMin", label: "Обновление курсов",
+      options: [{ v: 0, t: "Вручную" }, { v: 6, t: "6 ч" }, { v: 24, t: "24 ч" }] },
+  ],
+  render(body, w) {
+    if (_curMenuClose) { try { _curMenuClose(); } catch (e) {} }
+    const codes = CUR_CODES.slice();
+    [w.from, w.to].forEach(c => { if (c && codes.indexOf(c) < 0) codes.unshift(c); });
+
+    body.innerHTML =
+      '<div class="cur">' +
+        '<input class="input cur-amt" type="text" inputmode="decimal" aria-label="' + tr("Сумма") + '">' +
+        '<div class="cur-pair">' +
+          '<div class="cur-selwrap">' +
+            '<button type="button" class="cur-sel" data-kind="from" aria-haspopup="listbox" aria-expanded="false" aria-label="' + tr("Из какой валюты") + '">' +
+              '<span class="cur-sel-val"></span><span class="cur-sel-caret">' + icon("chevron", 14) + "</span>" +
+            "</button>" +
+          "</div>" +
+          '<button type="button" class="icon-btn tiny cur-swap" title="' + tr("Поменять местами") + '" aria-label="' + tr("Поменять местами") + '">' +
+            icon("swap", 15) + "</button>" +
+          '<div class="cur-selwrap">' +
+            '<button type="button" class="cur-sel" data-kind="to" aria-haspopup="listbox" aria-expanded="false" aria-label="' + tr("В какую валюту") + '">' +
+              '<span class="cur-sel-val"></span><span class="cur-sel-caret">' + icon("chevron", 14) + "</span>" +
+            "</button>" +
+          "</div>" +
+        "</div>" +
+        '<div class="cur-out">' +
+          '<div class="cur-res"></div>' +
+          '<div class="cur-meta"><span class="cur-rate"></span>' +
+            '<button type="button" class="icon-btn tiny cur-refresh" title="' + tr("Обновить курс") + '">' +
+              icon("refresh", 15) + "</button>" +
+          "</div>" +
+        "</div>" +
+      "</div>";
+
+    const amtEl = body.querySelector(".cur-amt");
+    const pair = body.querySelector(".cur-pair");
+    const fromBtn = body.querySelector('.cur-sel[data-kind="from"]');
+    const toBtn = body.querySelector('.cur-sel[data-kind="to"]');
+    const fromVal = fromBtn.querySelector(".cur-sel-val");
+    const toVal = toBtn.querySelector(".cur-sel-val");
+    const resEl = body.querySelector(".cur-res");
+    const rateEl = body.querySelector(".cur-rate");
+    const refreshEl = body.querySelector(".cur-refresh");
+
+    if (!w.from) w.from = "USD";
+    if (!w.to) w.to = "RUB";
+    amtEl.value = curParseAmount(w.amount) !== null ? w.amount : "100";
+
+    /* Код на кнопке, полное имя — в подсказке */
+    const syncSel = () => {
+      fromVal.textContent = w.from;
+      toVal.textContent = w.to;
+      fromBtn.title = curName(w.from);
+      toBtn.title = curName(w.to);
+    };
+    syncSel();
+
+    function paint() {
+      const rates = (w.cache && w.cache.rates) || {};
+      const amt = curParseAmount(amtEl.value);
+      const rf = rates[w.from];
+      const rt = rates[w.to];
+      if (amt === null || !rf || !rt) {
+        resEl.textContent = "—";
+        resEl.classList.add("empty");
+      } else {
+        resEl.textContent = curFormat(amt / rf * rt, w.to, w.prec | 0);
+        resEl.classList.remove("empty");
+      }
+      if (rf && rt) {
+        rateEl.textContent = "1 " + w.from + " = " + curRateFmt(rt / rf) + " " + w.to;
+        const ts = w.cache.ts;
+        rateEl.title = ts > 0
+          ? tr("Курс на {0}, обновлён в {1}",
+            new Date(ts * 1000).toLocaleDateString(langTag()),
+            new Date(ts * 1000).toLocaleTimeString(langTag(), { hour: "2-digit", minute: "2-digit" }))
+          : "";
+      } else {
+        rateEl.textContent = tr("курсы пока не загружены");
+        rateEl.title = "";
+      }
+      refreshEl.disabled = _curLoading;
+      refreshEl.classList.toggle("loading", _curLoading);
+    }
+    body._curPaint = paint;
+
+    amtEl.addEventListener("input", () => {
+      w.amount = amtEl.value;
+      saveCfg();
+      paint();
+    });
+    amtEl.addEventListener("keydown", e => { if (e.key === "Enter") amtEl.blur(); });
+    amtEl.addEventListener("blur", () => {
+      if (curParseAmount(amtEl.value) === null) {
+        amtEl.value = curParseAmount(w.amount) !== null ? w.amount : "0";
+        w.amount = amtEl.value;
+      }
+      saveCfg(true);
+      paint();
+    });
+
+    /* --- Выпадающий список: свой, в общем стиле (нативный popup на тёмной
+           теме выглядит белым инородным окном). Живёт на body с position:fixed,
+           т.к. у карточки виджета overflow:hidden. --- */
+    let openKind = null;
+    let menuEl = null;
+
+    const closeMenu = () => {
+      if (!openKind) return;
+      openKind = null;
+      fromBtn.setAttribute("aria-expanded", "false");
+      toBtn.setAttribute("aria-expanded", "false");
+      if (menuEl) { menuEl.remove(); menuEl = null; }
+      document.removeEventListener("pointerdown", onDocDown, true);
+      window.removeEventListener("resize", closeMenu);
+      window.removeEventListener("scroll", onScroll, true);
+      if (_curMenuClose === closeMenu) _curMenuClose = null;
+    };
+
+    const onDocDown = e => {
+      if (menuEl && !menuEl.contains(e.target) &&
+          !(e.target.closest && e.target.closest(".cur-sel"))) closeMenu();
+    };
+    const onScroll = e => {
+      /* прокрутка внутри списка меню не должна его закрывать */
+      if (menuEl && !menuEl.contains(e.target)) closeMenu();
+    };
+
+    const applyValue = (kind, code) => {
+      if (kind === "from") w.from = code; else w.to = code;
+      saveCfg(true);
+      syncSel();
+      paint();
+    };
+
+    const openMenu = kind => {
+      closeMenu();
+      openKind = kind;
+      const btn = kind === "from" ? fromBtn : toBtn;
+      const cur = kind === "from" ? w.from : w.to;
+      btn.setAttribute("aria-expanded", "true");
+      _curMenuClose = closeMenu;
+
+      const menu = document.createElement("div");
+      menu.className = "cur-menu";
+      menu.setAttribute("role", "listbox");
+      menu.setAttribute("aria-label", tr(kind === "from" ? "Из какой валюты" : "В какую валюту"));
+
+      const find = document.createElement("input");
+      find.className = "input cur-menu-find";
+      find.type = "text";
+      find.placeholder = tr("Поиск валюты…");
+      find.setAttribute("aria-label", tr("Поиск валюты"));
+      find.autocomplete = "off";
+
+      const list = document.createElement("div");
+      list.className = "cur-menu-list";
+
+      menu.append(find, list);
+      document.body.appendChild(menu);
+      menuEl = menu;
+
+      let items = [];
+      let active = -1;
+
+      const markActive = () => {
+        items.forEach((it, i) => it.classList.toggle("active", i === active));
+        if (items[active]) items[active].scrollIntoView({ block: "nearest" });
+      };
+
+      const build = () => {
+        const q = find.value.trim().toLowerCase();
+        list.innerHTML = "";
+        items = [];
+        codes.forEach(c => {
+          const name = curName(c);
+          if (q && c.toLowerCase().indexOf(q) < 0 && name.toLowerCase().indexOf(q) < 0) return;
+          const it = document.createElement("button");
+          it.type = "button";
+          it.className = "cur-opt" + (c === cur ? " sel" : "");
+          it.setAttribute("role", "option");
+          it.setAttribute("aria-selected", c === cur ? "true" : "false");
+          const codeEl = document.createElement("span");
+          codeEl.className = "cur-opt-code";
+          codeEl.textContent = c;
+          const nameEl = document.createElement("span");
+          nameEl.className = "cur-opt-name";
+          nameEl.textContent = name;
+          it.append(codeEl, nameEl);
+          it.addEventListener("click", () => {
+            applyValue(kind, c);
+            closeMenu();
+            btn.focus();
+          });
+          list.appendChild(it);
+          items.push(it);
+        });
+        if (!items.length) {
+          const em = document.createElement("div");
+          em.className = "cur-menu-empty";
+          em.textContent = tr("Ничего не найдено");
+          list.appendChild(em);
+          active = -1;
+        } else {
+          active = items.findIndex(it => it.classList.contains("sel"));
+          if (active < 0) active = 0;
+        }
+        markActive();
+      };
+
+      build();
+      find.addEventListener("input", build);
+
+      menu.addEventListener("keydown", e => {
+        if (e.key === "Escape") { e.preventDefault(); closeMenu(); btn.focus(); }
+        else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          if (!items.length) return;
+          active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+          markActive();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (items[active]) items[active].click();
+        } else if (e.key === "Tab") closeMenu();
+      });
+
+      /* Позиция: под кнопкой, а если внизу не влезает — над ней;
+         ширина — на всю пару (как у двух селектов вместе) */
+      const r = btn.getBoundingClientRect();
+      const pr = pair.getBoundingClientRect();
+      menu.style.left = Math.round(pr.left) + "px";
+      menu.style.width = Math.round(pr.width) + "px";
+      const h = menu.offsetHeight;
+      let top = r.bottom + 6;
+      if (top + h > window.innerHeight - 6) {
+        top = r.top - 6 - h;
+        if (top < 6) top = Math.max(6, window.innerHeight - h - 6);
+      }
+      menu.style.top = Math.round(top) + "px";
+
+      document.addEventListener("pointerdown", onDocDown, true);
+      window.addEventListener("resize", closeMenu);
+      window.addEventListener("scroll", onScroll, true);
+      find.focus();
+    };
+
+    fromBtn.addEventListener("click", () => {
+      if (openKind === "from") closeMenu(); else openMenu("from");
+    });
+    toBtn.addEventListener("click", () => {
+      if (openKind === "to") closeMenu(); else openMenu("to");
+    });
+
+    body.querySelector(".cur-swap").addEventListener("click", () => {
+      const t = w.from; w.from = w.to; w.to = t;
+      syncSel();
+      saveCfg(true);
+      paint();
+    });
+    refreshEl.addEventListener("click", () => fetchCurRates(true));
+
+    paint();
+    fetchCurRates(false);
+  },
+  tick() {
+    const w = cfg.widgets.currency;
+    if (!w || !w.on || !(w.refreshMin > 0) || _curLoading) return;
+    const rates = w.cache && w.cache.rates;
+    const have = !!(rates && rates.USD);
+    const stale = have
+      ? Date.now() - (w.cache.fetchedAt || 0) > w.refreshMin * 3600000
+      : true;
+    if (stale && Date.now() - _curFailAt > 60000) fetchCurRates(false);
+  },
+});
+
+/* ============================================================
+   7. ТАЙМЕР
    ============================================================ */
 function timerTotalSec(w) {
   const s = Number(w && w.totalSec);
@@ -719,7 +1102,7 @@ function timerPaint(w) {
 
   if (timeEl) timeEl.textContent = timerFormat(left);
   if (fill) fill.style.width = (total > 0 ? clamp(left / total, 0, 1) * 100 : 0) + "%";
-  if (toggle) toggle.innerHTML = _timerState.running ? icon("pause", 15) + "<span>Пауза</span>" : icon("play", 15) + "<span>Старт</span>";
+  if (toggle) toggle.innerHTML = _timerState.running ? icon("pause", 15) + "<span>" + tr("Пауза") + "</span>" : icon("play", 15) + "<span>" + tr("Старт") + "</span>";
 }
 
 WIDGETS.push({
@@ -741,20 +1124,20 @@ WIDGETS.push({
 
     body.innerHTML =
       '<div class="tmr-time-wrap">' +
-        '<div class="tmr-time" role="button" tabindex="0" title="Клик — задать время вручную"></div>' +
-        '<div class="tmr-edits hidden" role="group" aria-label="Длительность таймера">' +
+        '<div class="tmr-time" role="button" tabindex="0" title="' + tr("Клик — задать время вручную") + '"></div>' +
+        '<div class="tmr-edits hidden" role="group" aria-label="' + tr("Длительность таймера") + '">' +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="h" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="Часы"><span class="tmr-elbl">ч</span></label>' +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Часы") + '"><span class="tmr-elbl">' + tr("ч") + "</span></label>" +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="m" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="Минуты"><span class="tmr-elbl">мин</span></label>' +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Минуты") + '"><span class="tmr-elbl">' + tr("мин") + "</span></label>" +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="s" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="Секунды"><span class="tmr-elbl">сек</span></label>' +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Секунды") + '"><span class="tmr-elbl">' + tr("сек") + "</span></label>" +
         "</div>" +
       "</div>" +
       '<div class="tmr-bar"><div class="tmr-fill" style="width:100%"></div></div>' +
       '<div class="tmr-actions">' +
         '<button type="button" class="btn btn-accent" data-act="toggle"></button>' +
-        '<button type="button" class="btn btn-ghost" data-act="reset">Сброс</button>' +
+        '<button type="button" class="btn btn-ghost" data-act="reset">' + tr("Сброс") + "</button>" +
       "</div>";
 
     const timeEl = body.querySelector(".tmr-time");
@@ -793,7 +1176,7 @@ WIDGETS.push({
       if (t <= 0) {
         showTime();
         timerPaint(w);
-        toast("Укажите время: часы, минуты или секунды");
+        toast(tr("Укажите время: часы, минуты или секунды"));
         return;
       }
       w.totalSec = t;
@@ -856,7 +1239,7 @@ WIDGETS.push({
       _timerState.running = false;
       _timerState.finished = true;
       if (w.sound) timerBeep();
-      toast("Таймер завершён");
+      toast(tr("Таймер завершён"));
       const card = document.querySelector('.widget[data-widget="timer"]');
       if (card) { card.classList.add("tmr-done"); setTimeout(() => card.classList.remove("tmr-done"), 3000); }
     }

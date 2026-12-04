@@ -17,18 +17,22 @@ const APP_VERSION = "1.4";
 
 const DEFAULT_CFG = {
   version: 2,
+  /* Язык интерфейса: "ru" | "en" */
+  lang: "ru",
   theme: "dark",
   accent: "#6c8cff",
   bg: "",
   bgName: "",
   tileShape: "square",
+  /* Масштаб плиток (0.7…1.5) */
+  tileScale: 1,
   tileColorMode: "auto",
   tileColor: "#4f7cff",
   siteColors: {},
   /* "column" — все рельс-виджеты справа; "split" — по сторонам (w.side) */
   railLayout: "split",
   /* Порядок виджетов в настройках и внутри рельсов */
-  widgetOrder: ["clock", "calendar", "weather", "notes", "calc", "timer"],
+  widgetOrder: ["clock", "calendar", "weather", "notes", "calc", "currency", "timer"],
   uiSections: {},
   widgets: {
     clock:    { on: true, mode: "digital", h24: true, seconds: true, showDate: true },
@@ -36,6 +40,8 @@ const DEFAULT_CFG = {
     weather:  { on: true, city: "", lat: null, lon: null, units: "c", refreshMin: 30, data: null, fetchedAt: 0 },
     notes:    { on: true, autosave: true, text: "", side: "right" },
     calc:     { on: true, prec: 0, expr: "", side: "left" },
+    currency: { on: true, side: "right", amount: "100", from: "USD", to: "RUB",
+                prec: 2, refreshMin: 24, cache: { rates: {}, fetchedAt: 0, ts: 0 } },
     timer:    { on: false, totalSec: 1500, sound: true, side: "right" },
   },
 };
@@ -90,6 +96,15 @@ async function loadCfg() {
   }
   if (!cfg.siteColors || typeof cfg.siteColors !== "object") cfg.siteColors = {};
 
+  // Миграция: неизвестная форма плиток и некорректный масштаб
+  const TILE_SHAPES = ["square", "circle", "hex", "orbit3d", "bubble"];
+  if (!TILE_SHAPES.includes(cfg.tileShape)) cfg.tileShape = "square";
+  cfg.tileScale = typeof cfg.tileScale === "number" && isFinite(cfg.tileScale)
+    ? clamp(cfg.tileScale, 0.7, 1.5) : 1;
+
+  // Миграция: неизвестный язык интерфейса
+  if (cfg.lang !== "ru" && cfg.lang !== "en") cfg.lang = "ru";
+
   // Миграция: старые значения раскладки виджетов (была «сетка 2×»)
   if (cfg.railLayout === "grid") cfg.railLayout = "column";
   else if (cfg.railLayout !== "column" && cfg.railLayout !== "split") cfg.railLayout = "split";
@@ -103,6 +118,13 @@ async function loadCfg() {
   wIds.forEach(id => { if (!cfg.widgetOrder.includes(id)) cfg.widgetOrder.push(id); });
   /* Настройки удалённых виджетов (quote) убираем */
   Object.keys(cfg.widgets || {}).forEach(k => { if (!wIds.includes(k)) delete cfg.widgets[k]; });
+  /* Конвертер валют ставим перед таймером, как в дефолтах */
+  const ci = cfg.widgetOrder.indexOf("currency");
+  const ti = cfg.widgetOrder.indexOf("timer");
+  if (ci >= 0 && ti >= 0 && ci > ti) {
+    cfg.widgetOrder.splice(ci, 1);
+    cfg.widgetOrder.splice(ti, 0, "currency");
+  }
 
   // Миграция: таймер «минуты» → «секунды точно»
   const tw = stored && stored.widgets && stored.widgets.timer;
@@ -301,6 +323,8 @@ const ICONS = {
   weather: '<path d="M7.2 18.5h9.6a4.1 4.1 0 000-8.2 5.6 5.6 0 00-10.7 1.4 3.4 3.4 0 001.1 6.8z"/><path d="M8.6 5.2l.7 1.5M4.4 8.4l1.5.6M14.6 4.6l-.7 1.5M17.9 7.9l-1.4.7"/>',
   notes: '<rect x="4.6" y="3.4" width="14.8" height="17.2" rx="2.6"/><path d="M8.2 8.2h7.6M8.2 12h7.6M8.2 15.8h4.8"/>',
   calc: '<rect x="5" y="3.4" width="14" height="17.2" rx="2.6"/><rect x="7.7" y="6.2" width="8.6" height="3.4" rx="1.2"/><circle cx="8.7" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="15.3" cy="13.4" r="1" fill="currentColor" stroke="none"/><circle cx="8.7" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.3" cy="16.8" r="1" fill="currentColor" stroke="none"/>',
+  exchange: '<ellipse cx="12" cy="6.3" rx="7.5" ry="3"/><path d="M4.5 6.3v4.2c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6.3"/><path d="M4.5 10.5v4.2c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-4.2"/>',
+  swap: '<path d="M4 9h13l-3.4-3.4M20 15H7l3.4 3.4"/>',
   timer: '<circle cx="12" cy="13.6" r="7.4"/><path d="M12 9.8v3.8l2.6 1.6M9.4 2.6h5.2M12 2.6v3.6"/>',
   upload: '<path d="M12 16.2V4.4M7.6 8.8L12 4.4l4.4 4.4M4.6 16.4v2.1a2 2 0 002 2h10.8a2 2 0 002-2v-2.1"/>',
   refresh: '<path d="M19.4 12a7.4 7.4 0 11-2.2-5.2M19.6 4.4v4.4h-4.4"/>',

@@ -33,6 +33,9 @@
 
   --radius: 18px;
   --radius-sm: 12px;
+
+  /* Масштаб плиток — настраивается в «Плитки → Размер» */
+  --tile-scale: 1;
 }
 
 html[data-theme="glass"] {
@@ -226,15 +229,20 @@ input, textarea { font-family: inherit; }
 .rail {
   position: sticky;
   top: 10px;
-  flex: 0 0 312px;
+  /* Рельс — скролл-контейнер, а он обрезает тень карточек по своей
+     рамке: с маленькими отступами прямые линии обрезки читались как
+     «квадратная тень». Ширина и отступы подобраны так, чтобы карточки
+     остались прежней ширины, а тень (≈6px вбок, ≈13px вниз) целиком
+     попадала внутрь и не резалась. */
+  flex: 0 0 331px;
   max-height: calc(100vh - 132px);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 2px 5px 12px 2px;
-  margin-right: -5px;
+  padding: 6px 14px 18px;
+  margin-right: -14px;
   scrollbar-width: thin;
   scrollbar-color: var(--surface-3) transparent;
 }
@@ -249,13 +257,13 @@ input, textarea { font-family: inherit; }
 /* Левый рельс — зеркало правого (режим «По сторонам») */
 .rail-left {
   margin-right: 0;
-  margin-left: -5px;
-  padding: 2px 2px 12px 5px;
+  margin-left: -14px;
+  padding: 6px 14px 18px;
 }
 
 /* На узких экранах рельсы не должны сжимать основную колонку */
 @media (max-width: 1399px) {
-  .rail, .rail-left { flex: 0 1 312px; min-width: 258px; }
+  .rail, .rail-left { flex: 0 1 331px; min-width: 277px; }
 }
 
 /* Плавающие рельсы: на широком экране виджеты висят в полях и
@@ -266,7 +274,7 @@ input, textarea { font-family: inherit; }
     top: 74px;
     right: 26px;
     margin-right: 0;
-    width: 312px;
+    width: 331px;
     max-height: calc(100vh - 100px);
     z-index: 6;
   }
@@ -277,7 +285,7 @@ input, textarea { font-family: inherit; }
     left: 26px;
     right: auto;
     margin-left: 0;
-    width: 312px;
+    width: 331px;
     max-height: calc(100vh - 100px);
     z-index: 6;
   }
@@ -485,14 +493,14 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .grid.shape-hex .tile:focus-visible { outline: none; }
 
 /* 1. Квадраты */
-.grid.shape-square { gap: 20px; }
-.grid.shape-square .grid-row { gap: 20px; flex-wrap: wrap; }
+.grid.shape-square { gap: calc(20px * var(--tile-scale)); }
+.grid.shape-square .grid-row { gap: calc(20px * var(--tile-scale)); flex-wrap: wrap; }
 
 .grid.shape-square .tile {
-  width: 118px;
-  height: 118px;
-  border-radius: 20px;
-  padding: 12px;
+  width: calc(118px * var(--tile-scale));
+  height: calc(118px * var(--tile-scale));
+  border-radius: calc(20px * var(--tile-scale));
+  padding: calc(12px * var(--tile-scale));
 }
 
 /* 2. Орбитальная система (круги) */
@@ -519,8 +527,8 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 112px;
-  height: 112px;
+  width: calc(112px * var(--tile-scale));
+  height: calc(112px * var(--tile-scale));
   border-radius: 50%;
   padding: 22px 12px 12px;
   transform: translate(-50%, -50%);
@@ -534,14 +542,14 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 
 .orbit-scene .tile.orbit-center:hover {
   transform: translate(-50%, -50%);
-  width: 122px;
-  height: 122px;
+  width: calc(122px * var(--tile-scale));
+  height: calc(122px * var(--tile-scale));
 }
 
 .orbit-scene .tile.orbit-planet {
   position: absolute;
-  width: 88px;
-  height: 88px;
+  width: calc(88px * var(--tile-scale));
+  height: calc(88px * var(--tile-scale));
   border-radius: 50%;
   padding: 15px 8px 8px;
   transform: translate(-50%, -50%);
@@ -554,16 +562,16 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 
 .orbit-scene .tile.orbit-planet:hover {
   transform: translate(-50%, -50%);
-  width: 100px;
-  height: 100px;
+  width: calc(100px * var(--tile-scale));
+  height: calc(100px * var(--tile-scale));
   box-shadow: 0 0 22px rgba(255, 255, 255, 0.35), 0 10px 25px rgba(0, 0, 0, 0.45);
   z-index: 8;
 }
 
 .orbit-scene .tile.orbit-planet img,
 .orbit-scene .tile.orbit-planet .tile-letter {
-  width: 30px;
-  height: 30px;
+  width: calc(30px * var(--tile-scale));
+  height: calc(30px * var(--tile-scale));
   margin-bottom: 5px;
   font-size: 1rem;
 }
@@ -582,16 +590,16 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .orbit-scene .tile.orbit-planet .tile-act { width: 18px; height: 18px; font-size: 9px; }
 
 /* 3. Пчелиные соты */
-.grid.shape-hex .grid-row { gap: 10px; }
-.grid.shape-hex .grid-row + .grid-row { margin-top: -28px; }
+.grid.shape-hex .grid-row { gap: calc(10px * var(--tile-scale)); }
+.grid.shape-hex .grid-row + .grid-row { margin-top: calc(-28px * var(--tile-scale)); }
 
 .grid.shape-hex .tile {
-  width: 122px;
-  height: 138px;
+  width: calc(122px * var(--tile-scale));
+  height: calc(138px * var(--tile-scale));
   border-radius: 0;
   border: none;
   clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
-  padding: 22px 12px;
+  padding: calc(22px * var(--tile-scale)) calc(12px * var(--tile-scale));
   box-shadow: none;
   filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.3));
 }
@@ -617,11 +625,91 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .grid.shape-hex .tile.ghost { visibility: hidden; pointer-events: none; }
 .tile.ghost { visibility: hidden; pointer-events: none; }
 
+/* 4. Мыльные пузырьки — круглые переливающиеся плитки с лёгким покачиванием.
+   Анимация использует свойство `translate`, а не `transform`, поэтому
+   не конфликтует с подъёмом плитки при наведении (transform: …). */
+@keyframes bubble-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -7px; }
+}
+
+.grid.shape-bubble { gap: calc(22px * var(--tile-scale)); }
+.grid.shape-bubble .grid-row { gap: calc(22px * var(--tile-scale)); flex-wrap: wrap; }
+
+.grid.shape-bubble .tile {
+  width: calc(118px * var(--tile-scale));
+  height: calc(118px * var(--tile-scale));
+  border-radius: 50%;
+  padding: calc(14px * var(--tile-scale));
+  border-color: rgba(255, 255, 255, 0.34);
+  /* Внутренние блики + мягкая тень — ощущение мыльной плёнки */
+  box-shadow:
+    inset 0 9px 16px rgba(255, 255, 255, 0.22),
+    inset 0 -12px 22px rgba(255, 255, 255, 0.14),
+    0 12px 26px rgba(0, 0, 0, 0.32);
+  animation: bubble-float 5.2s ease-in-out infinite;
+}
+
+/* Переливающаяся радужная плёнка */
+.grid.shape-bubble .tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg,
+    rgba(255, 80, 160, 0.20), rgba(255, 224, 100, 0.16),
+    rgba(90, 230, 190, 0.18), rgba(110, 150, 255, 0.22),
+    rgba(255, 80, 160, 0.20));
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+/* Крупный блик сверху-слева, как у настоящего пузыря */
+.grid.shape-bubble .tile::before {
+  content: "";
+  position: absolute;
+  top: 9%;
+  left: 15%;
+  width: 36%;
+  height: 25%;
+  border-radius: 50%;
+  transform: rotate(-20deg);
+  background: radial-gradient(circle at 32% 30%,
+    rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 72%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Разные плитки покачиваются в разную фазу */
+.grid.shape-bubble .grid-row:nth-child(even) .tile { animation-delay: -2.6s; }
+.grid.shape-bubble .tile:nth-child(even) { animation-delay: -1.3s; }
+.grid.shape-bubble .grid-row:nth-child(even) .tile:nth-child(even) { animation-delay: -3.9s; }
+
+.grid.shape-bubble .tile:hover {
+  animation-play-state: paused;
+  transform: translateY(-5px) scale(1.06);
+  filter: brightness(1.07);
+}
+
+.grid.shape-bubble .add-tile { background: var(--surface-2); }
+/* Кнопки по центру выше иконки — в пределах круга */
+.grid.shape-bubble .tile-actions {
+  top: calc(11px * var(--tile-scale));
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
+  gap: 6px;
+  z-index: 2;
+}
+.grid.shape-bubble .tile-act { width: 18px; height: 18px; font-size: 9px; }
+.grid.shape-bubble .tile.ghost { visibility: hidden; pointer-events: none; }
+
 /* Содержимое плиток */
 .tile img {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: calc(40px * var(--tile-scale));
+  height: calc(40px * var(--tile-scale));
+  border-radius: calc(11px * var(--tile-scale));
   margin-bottom: 8px;
   object-fit: contain;
   background: rgba(255, 255, 255, 0.14);
@@ -629,22 +717,22 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 }
 
 .tile-letter {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: calc(40px * var(--tile-scale));
+  height: calc(40px * var(--tile-scale));
+  border-radius: calc(11px * var(--tile-scale));
   margin-bottom: 8px;
   background: rgba(255, 255, 255, 0.24);
   display: flex;
   justify-content: center;
   align-items: center;
-  font-size: 1.3rem;
+  font-size: calc(1.3rem * var(--tile-scale));
   font-weight: 700;
   color: var(--tile-text, #fff);
   text-transform: uppercase;
 }
 
 .tile-title {
-  font-size: 0.84rem;
+  font-size: calc(0.84rem * var(--tile-scale));
   font-weight: 600;
   text-align: center;
   width: 100%;
@@ -760,9 +848,9 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 116px;
-  height: 116px;
-  padding: 24px 12px 12px;
+  width: calc(116px * var(--tile-scale));
+  height: calc(116px * var(--tile-scale));
+  padding: calc(24px * var(--tile-scale)) calc(12px * var(--tile-scale)) calc(12px * var(--tile-scale));
   transform: translate(-50%, -50%);
   z-index: 20;
   box-shadow:
@@ -774,7 +862,11 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   transition: width 0.22s ease, height 0.22s ease, box-shadow 0.22s ease;
 }
 
-.orbit3d-center:hover { transform: translate(-50%, -50%); width: 130px; height: 130px; }
+.orbit3d-center:hover {
+  transform: translate(-50%, -50%);
+  width: calc(130px * var(--tile-scale));
+  height: calc(130px * var(--tile-scale));
+}
 
 .orbit3d-planet {
   position: absolute;
@@ -787,9 +879,9 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 /* Маленькая планета (уходит назад): иконка ужимается, чтобы не вылезать */
 .orbit3d-planet.p-sm img,
 .orbit3d-planet.p-sm .tile-letter {
-  width: 18px;
-  height: 18px;
-  font-size: 0.8rem;
+  width: calc(18px * var(--tile-scale));
+  height: calc(18px * var(--tile-scale));
+  font-size: calc(0.8rem * var(--tile-scale));
   margin-bottom: 0;
 }
 
@@ -804,7 +896,7 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 }
 
 .orbit3d-planet img,
-.orbit3d-planet .tile-letter { width: 28px; height: 28px; margin-bottom: 4px; font-size: 0.95rem; }
+.orbit3d-planet .tile-letter { width: calc(28px * var(--tile-scale)); height: calc(28px * var(--tile-scale)); margin-bottom: 4px; font-size: calc(0.95rem * var(--tile-scale)); }
 /* Текст внутри планеты на глубине ломается (плитка мельчает, а шрифт
    остаётся) — убираем его и показываем подсказку под плиткой при наведении */
 .orbit3d-planet .tile-title,
@@ -853,7 +945,8 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 }
 
 .tile.live-dragging.clone-square { border-radius: 20px !important; }
-.tile.live-dragging.clone-circle { border-radius: 50% !important; }
+.tile.live-dragging.clone-circle,
+.tile.live-dragging.clone-bubble { border-radius: 50% !important; }
 .tile.live-dragging.clone-hex {
   border-radius: 0 !important;
   clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%) !important;
@@ -928,10 +1021,16 @@ body.is-dragging * {
   background: var(--surface-widget);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+  /* Компактная тень: большая (var(--shadow-sm)) обрезалась прямоугольником
+     скролл-контейнера (рельс: overflow-y auto, padding 5–12px) и выглядела
+     квадратной. Со spread -12 вылет ~2px вбок и ~10px вниз — в пределах
+     отступов рельса, обрезки нет. */
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.32);
   overflow: hidden;
   transition: box-shadow 0.25s, border-color 0.25s;
 }
+
+html[data-theme="light"] .widget { box-shadow: 0 10px 24px -12px rgba(30, 40, 80, 0.18); }
 
 .widget:hover { border-color: var(--border-strong); }
 
@@ -1276,6 +1375,180 @@ body.is-dragging * {
 
 .calc-key.zero { grid-column: span 2; }
 
+/* --- Конвертер валют --- */
+.cur { display: flex; flex-direction: column; gap: 9px; }
+
+.cur-amt {
+  font-size: 1rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-pair { display: flex; align-items: center; gap: 7px; }
+
+.cur-selwrap { flex: 1 1 0; min-width: 0; }
+
+.cur-sel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.cur-sel:hover { border-color: var(--border-strong); }
+
+.cur-sel:focus-visible,
+.cur-sel[aria-expanded="true"] {
+  border-color: rgba(var(--accent-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.15);
+  outline: none;
+}
+
+.cur-sel-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cur-sel-caret {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transition: transform 0.16s ease;
+}
+
+.cur-sel[aria-expanded="true"] .cur-sel-caret { transform: rotate(180deg); }
+
+.cur-swap { flex: 0 0 auto; }
+
+.cur-out {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.cur-res {
+  font-size: 1.3rem;
+  font-weight: 750;
+  text-align: right;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.cur-res.empty { color: var(--text-faint); }
+
+.cur-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.cur-rate {
+  font-size: 0.74rem;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-refresh.loading svg { animation: spin 0.9s linear infinite; }
+
+/* Выпадающий список валют — свой, в общем стиле (нативный popup на тёмной
+   теме выглядит белым инородным окном) */
+.cur-menu {
+  position: fixed;
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(calc(var(--blur) + 10px));
+}
+
+html[data-theme="dark"] .cur-menu { background: rgba(24, 27, 38, 0.97); }
+/* В «стекле» меню — такая же полупрозрачная поверхность, как у карточек */
+html[data-theme="glass"] .cur-menu { background: var(--surface-widget); }
+
+.cur-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 208px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+
+.cur-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cur-opt:hover,
+.cur-opt.active { background: var(--surface-3); }
+
+.cur-opt.sel {
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.cur-opt.sel:hover,
+.cur-opt.sel.active { background: rgba(var(--accent-rgb), 0.26); }
+
+.cur-opt-code { font-weight: 650; letter-spacing: 0.03em; }
+
+.cur-opt-name {
+  color: var(--text-faint);
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.cur-opt.sel .cur-opt-name { color: rgba(var(--accent-rgb), 0.85); }
+
+.cur-menu-empty { padding: 9px 10px; font-size: 0.8rem; color: var(--text-faint); }
+
+/* В «стекле» поверхность светлая — вторичный текст и выбранный пункт
+   должны оставаться читаемыми */
+html[data-theme="glass"] .cur-opt-name { color: rgba(238, 241, 248, 0.72); }
+
+html[data-theme="glass"] .cur-opt.sel {
+  background: rgba(var(--accent-rgb), 0.34);
+  color: #ffffff;
+}
+
+html[data-theme="glass"] .cur-opt.sel .cur-opt-name { color: rgba(255, 255, 255, 0.88); }
+
 /* --- Таймер --- */
 .tmr-time-wrap { position: relative; }
 
@@ -1374,7 +1647,6 @@ body.is-dragging * {
   height: 100dvh;
   width: min(392px, 100vw);
   transform: translateX(103%);
-  transition: transform 0.4s cubic-bezier(0.2, 0.85, 0.25, 1);
   z-index: 41;
   background: var(--surface);
   backdrop-filter: blur(calc(var(--blur) + 12px)) saturate(1.6);
@@ -1382,7 +1654,13 @@ body.is-dragging * {
   box-shadow: -24px 0 60px rgba(0, 0, 0, 0.4);
   display: flex;
   flex-direction: column;
+  transition: transform 0.4s cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 0.4s ease;
 }
+
+.drawer.open { transform: translateX(0); }
+/* Закрытая панель уезжает за экран (translateX103%), но её тень
+   всё равно вылезала на ~70px у правого края — гасим её */
+.drawer:not(.open) { box-shadow: -24px 0 60px rgba(0, 0, 0, 0); }
 
 .drawer.open { transform: translateX(0); }
 html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
@@ -1480,6 +1758,7 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
 /* --- Сегментированный контрол --- */
 .seg {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -1507,6 +1786,54 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   background: var(--accent);
   color: var(--accent-contrast);
   box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.35);
+}
+
+/* --- Ползунок --- */
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.range-slider {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--fill, 50%), var(--surface-3) var(--fill, 50%));
+  outline: none;
+  cursor: pointer;
+}
+
+.range-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface-solid);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+}
+
+.range-slider::-moz-range-track {
+  height: 6px;
+  background: transparent;
+  border: none;
+}
+
+.range-slider:focus-visible {
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.35);
+}
+
+.range-out {
+  min-width: 46px;
+  text-align: right;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* --- Переключатель --- */
@@ -1753,7 +2080,28 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   align-items: center;
   gap: 9px;
   padding: 11px 13px;
+  cursor: pointer;
+  user-select: none;
+  -moz-user-select: none;
+  transition: background 0.16s ease;
 }
+
+.wset-head:hover { background: var(--surface-3); }
+
+.wset-head:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.75);
+  outline-offset: -2px;
+}
+
+.wset-chev {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transition: transform 0.2s ease;
+}
+
+.wset.open .wset-chev { transform: rotate(180deg); }
 
 .wset-name { flex: 1; font-size: 0.88rem; font-weight: 650; }
 
@@ -1953,6 +2301,9 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
   .grid.shape-square .grid-row { gap: 14px; }
   .grid.shape-square { gap: 14px; }
   .grid.shape-square .tile { width: 96px; height: 96px; border-radius: 17px; }
+  .grid.shape-bubble { gap: calc(16px * var(--tile-scale)); }
+  .grid.shape-bubble .grid-row { gap: calc(16px * var(--tile-scale)); }
+  .grid.shape-bubble .tile { width: calc(96px * var(--tile-scale)); height: calc(96px * var(--tile-scale)); }
   .tile img, .tile-letter { width: 34px; height: 34px; }
   .tile-title { font-size: 0.76rem; }
   .cw-time { font-size: 2.3rem; }
@@ -1964,6 +2315,13 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  /* Покачивание пузырьков — суть самой формы, выбранной пользователем
+     в настройках, поэтому оставляем его и при системном «уменьшить движение» */
+  .grid.shape-bubble .tile {
+    animation-duration: 5.2s !important;
+    animation-iteration-count: infinite !important;
   }
 }
 

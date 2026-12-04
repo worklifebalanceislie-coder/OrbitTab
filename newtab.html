@@ -20,7 +20,8 @@
       <span class="brand-name">OrbitTab</span>
     </div>
 
-    <button id="settings-btn" class="icon-btn" type="button" title="Настройки" aria-label="Настройки">
+    <button id="settings-btn" class="icon-btn" type="button" title="Настройки" aria-label="Настройки"
+            data-i18n-title="Настройки" data-i18n-label="Настройки">
       <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.05 7.05 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87a.49.49 0 00.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/>
       </svg>
@@ -29,7 +30,8 @@
 
   <!-- Основная область -->
   <main class="layout">
-    <aside class="rail rail-left" id="widget-rail-left" aria-label="Виджеты слева"></aside>
+    <aside class="rail rail-left" id="widget-rail-left" aria-label="Виджеты слева"
+           data-i18n-label="Виджеты слева"></aside>
 
     <section class="main-col">
       <!-- Часы и погода над поиском -->
@@ -41,7 +43,8 @@
       <form id="search-form" class="search-form" autocomplete="off">
         <div class="engine-selector" id="engine-selector">
           <button type="button" id="engine-btn" class="engine-btn" aria-haspopup="listbox"
-                  aria-expanded="false" title="Выбрать поисковую систему">
+                  aria-expanded="false" title="Выбрать поисковую систему"
+                  data-i18n-title="Выбрать поисковую систему">
             <span class="engine-ico">
               <img id="current-engine-icon" alt="" hidden>
               <span id="current-engine-letter" class="engine-letter">G</span>
@@ -55,9 +58,12 @@
         </div>
 
         <input type="text" id="search-input" placeholder="Поиск в интернете…"
-               autocomplete="off" autofocus spellcheck="false" aria-label="Поисковый запрос">
+               data-i18n-placeholder="Поиск в интернете…"
+               autocomplete="off" autofocus spellcheck="false" aria-label="Поисковый запрос"
+               data-i18n-label="Поисковый запрос">
 
-        <button type="submit" class="search-submit" title="Найти" aria-label="Найти">
+        <button type="submit" class="search-submit" title="Найти" aria-label="Найти"
+                data-i18n-title="Найти" data-i18n-label="Найти">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="6.6"/>
@@ -69,18 +75,20 @@
       <div class="grid shape-square" id="bookmarks-grid"></div>
     </section>
 
-    <aside class="rail" id="widget-rail" aria-label="Виджеты"></aside>
+    <aside class="rail" id="widget-rail" aria-label="Виджеты" data-i18n-label="Виджеты"></aside>
   </main>
 
   <!-- Панель настроек (выдвижная) -->
   <div id="drawer-backdrop" class="drawer-backdrop"></div>
-  <aside id="settings-panel" class="drawer" role="dialog" aria-label="Настройки" aria-hidden="true">
+  <aside id="settings-panel" class="drawer" role="dialog" aria-label="Настройки"
+         data-i18n-label="Настройки" aria-hidden="true">
     <div class="drawer-head">
       <div class="drawer-title">
-        <h3>Настройки</h3>
-        <p>Всё сохраняется автоматически</p>
+        <h3 data-i18n="Настройки">Настройки</h3>
+        <p data-i18n="Всё сохраняется автоматически">Всё сохраняется автоматически</p>
       </div>
-      <button id="close-settings" class="icon-btn ghost" type="button" title="Закрыть" aria-label="Закрыть настройки">
+      <button id="close-settings" class="icon-btn ghost" type="button" title="Закрыть"
+              aria-label="Закрыть настройки" data-i18n-title="Закрыть" data-i18n-label="Закрыть настройки">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -91,31 +99,34 @@
   <!-- Модальное окно добавления закладки -->
   <div id="add-modal" class="modal hidden">
     <div class="modal-content">
-      <h3>Добавить сайт</h3>
+      <h3 data-i18n="Добавить сайт">Добавить сайт</h3>
       <div class="field">
-        <span class="field-label">Название</span>
-        <input class="input" type="text" id="site-title" placeholder="Например, YouTube" autocomplete="off">
+        <span class="field-label" data-i18n="Название">Название</span>
+        <input class="input" type="text" id="site-title" placeholder="Например, YouTube"
+               data-i18n-placeholder="Например, YouTube" autocomplete="off">
       </div>
       <div class="field">
-        <span class="field-label">Ссылка</span>
+        <span class="field-label" data-i18n="Ссылка">Ссылка</span>
         <input class="input" type="text" id="site-url" placeholder="youtube.com" autocomplete="off">
       </div>
       <div class="field">
-        <span class="field-label">Цвет плитки</span>
+        <span class="field-label" data-i18n="Цвет плитки">Цвет плитки</span>
         <div id="site-color"></div>
       </div>
       <div class="modal-actions">
-        <button id="save-site" class="btn btn-accent">Сохранить</button>
-        <button id="cancel-site" class="btn btn-ghost">Отмена</button>
+        <button id="save-site" class="btn btn-accent" data-i18n="Сохранить">Сохранить</button>
+        <button id="cancel-site" class="btn btn-ghost" data-i18n="Отмена">Отмена</button>
       </div>
     </div>
   </div>
 
   <!-- Всплывающая палитра цвета плитки -->
-  <div id="tile-palette" class="tile-palette hidden" role="dialog" aria-label="Цвет плитки"></div>
+  <div id="tile-palette" class="tile-palette hidden" role="dialog" aria-label="Цвет плитки"
+       data-i18n-label="Цвет плитки"></div>
 
   <div id="toast" class="toast hidden" role="status"></div>
 
+  <script src="i18n.js"></script>
   <script src="core.js"></script>
   <script src="orbit3d.js"></script>
   <script src="widgets.js"></script>

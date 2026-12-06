@@ -1062,43 +1062,66 @@ html[data-theme="light"] .widget { box-shadow: 0 10px 24px -12px rgba(30, 40, 80
   color: var(--text-faint);
 }
 
-/* Порядок виджета — прямо на карточке, видно при наведении */
-.w-order {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity 0.18s ease;
+/* --- Drag & drop карточек: шапка — «ручка» для перетаскивания --- */
+.widget-head,
+.wset-head {
+  cursor: grab;
+  touch-action: none;
 }
 
-.widget:hover .w-order,
-.widget:focus-within .w-order { opacity: 1; }
+body.dnd-active,
+body.dnd-active * { cursor: grabbing !important; }
 
-.w-obtn {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface-3);
-  color: var(--text-dim);
-  font-size: 0.8rem;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.16s, color 0.16s, border-color 0.16s;
+body.dnd-active { user-select: none; -moz-user-select: none; }
+
+/* Карточка на месте — полупрозрачная, за курсором летит копия */
+.widget.dnd-dragging,
+.wset.dnd-dragging { opacity: 0.3; }
+
+.dnd-ghost,
+.widget.dnd-ghost,
+.wset.dnd-ghost {
+  position: fixed;
+  z-index: 400;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  transform: rotate(-1deg) scale(1.01);
+  box-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.55);
 }
 
-.w-obtn:hover {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--accent-contrast);
+/* Ни одна часть копии не должна перехватывать хит-тест: иначе
+   elementFromPoint возвращает призрак и бросок «не срабатывает» */
+.dnd-ghost *,
+.dnd-ghost { pointer-events: none !important; }
+
+/* Пустой рельс/центр на время перетаскивания — пунктирный «карман»
+   сброса. position:fixed: карман не занимает место в потоке, вёрстка
+   не прыгает, когда пустой рельс появляется. */
+.dnd-zone {
+  position: fixed !important;
+  z-index: 7;
+  top: 84px;
+  bottom: 60px;
+  max-height: none !important;
+  overflow: hidden !important;
+  border: 2px dashed rgba(var(--accent-rgb), 0.65) !important;
+  border-radius: var(--radius) !important;
+  background: rgba(var(--accent-rgb), 0.07) !important;
+  box-shadow: none !important;
 }
 
-.w-obtn:disabled { opacity: 0.35; cursor: default; }
-.w-obtn:disabled:hover { background: var(--surface-3); color: var(--text-dim); border-color: var(--border); }
+.rail-left.dnd-zone { left: 26px; right: auto; width: 331px; }
+.rail.dnd-zone:not(.rail-left) { right: 26px; left: auto; width: 331px; }
+.hero.dnd-zone {
+  top: 96px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  width: min(560px, 60vw);
+  height: 140px;
+  transform: translateX(-50%);
+}
 
 .w-body { padding: 0 14px 14px; }
 
@@ -2080,7 +2103,7 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   align-items: center;
   gap: 9px;
   padding: 11px 13px;
-  cursor: pointer;
+  cursor: grab;
   user-select: none;
   -moz-user-select: none;
   transition: background 0.16s ease;
@@ -2105,7 +2128,8 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
 
 .wset-name { flex: 1; font-size: 0.88rem; font-weight: 650; }
 
-/* Кнопки порядка — теперь .w-obtn прямо на карточке виджета */
+/* Порядок и сторона карточек — drag & drop (см. .dnd-* в разделе
+   «ВИДЖЕТЫ»); та же перестановка на клавиатуре: Alt+↑/↓ и Alt+←/→ */
 
 /* Редактор точной длительности таймера */
 .dur {

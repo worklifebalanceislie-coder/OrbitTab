@@ -30,6 +30,184 @@ function rerenderWidget(id) {
   def.render(body, cfg.widgets[id]);
 }
 
+/* ------------------------------------------------------------
+   Drag & drop карточек — общий движок (рельсы и настройки).
+
+   Тянем за шапку карточки: движение за порогом (6px) запускает
+   перетаскивание — сама карточка едет по месту (сразу видно, куда
+   именно упадёт), за курсором летит полупрозрачная копия. Рельсы
+   прокручиваются, когда курсор у их края. Отмена (pointercancel)
+   возвращает раскладку как была.
+   ------------------------------------------------------------ */
+let _dnd = null;
+
+function _dndBlockDrag(e) { e.preventDefault(); }
+
+/* Случайный click после броска не должен раскрывать карточку */
+function _dndGuardClick() {
+  const swallow = e => {
+    e.stopPropagation();
+    e.preventDefault();
+    document.removeEventListener("click", swallow, true);
+  };
+  document.addEventListener("click", swallow, true);
+  setTimeout(() => document.removeEventListener("click", swallow, true), 400);
+}
+
+function _dndFinish(commit) {
+  const d = _dnd;
+  if (!d) return;
+  _dnd = null;
+  window.removeEventListener("pointermove", _dndMove);
+  window.removeEventListener("pointerup", _dndUp);
+  window.removeEventListener("pointercancel", _dndCancel);
+  document.removeEventListener("dragstart", _dndBlockDrag, true);
+  document.body.classList.remove("dnd-active");
+  if (d.ghost) d.ghost.remove();
+  d.card.classList.remove("dnd-dragging");
+  if (!d.active) return; /* не успели начать — ничего не меняли */
+  if (commit && d.opts.onDrop) d.opts.onDrop(d.card, d.container);
+  else if (!commit && d.opts.onCancel) d.opts.onCancel();
+}
+
+function _dndUp() { _dndFinish(true); }
+function _dndCancel() { _dndFinish(false); }
+
+function _dndBegin(x, y) {
+  const d = _dnd;
+  if (!d || d.active) return;
+  d.active = true;
+  /* Пустые зоны сброса (левый/правый рельс, центр) показываем заранее:
+     у пустого рельса display:none — бросать в него пока нечего */
+  if (d.opts.onBegin) d.opts.onBegin();
+  const ghost = d.card.cloneNode(true);
+  ghost.classList.add("dnd-ghost");
+  ghost.style.width = d.rect.width + "px";
+  ghost.setAttribute("aria-hidden", "true");
+  document.body.appendChild(ghost);
+  d.ghost = ghost;
+  d.card.classList.add("dnd-dragging");
+  document.body.classList.add("dnd-active");
+  document.addEventListener("dragstart", _dndBlockDrag, true);
+  _dndGuardClick();
+  _dndPlace(x, y);
+}
+
+/* Указатель внутри прямоугольника видимого контейнера? */
+function _dndInZone(el, x, y) {
+  if (!el || el.classList.contains("hidden")) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 &&
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+/* Положение «призрака» + вставка карточки в точку указателя */
+function _dndPlace(x, y) {
+  const d = _dnd;
+  if (!d || !d.active) return;
+  d.ghost.style.left = (x - d.dx) + "px";
+  d.ghost.style.top = (y - d.dy) + "px";
+
+  /* Зона сброса — по геометрии: левый и правый рельсы никогда не
+     пересекаются, а хит-тест (elementFromPoint) легко ошибается:
+     призрак, наложенная панель, скрытый рельс. */
+  const zones = d.opts.containers();
+  let cont = null;
+  for (const z of zones) { if (_dndInZone(z, x, y)) { cont = z; break; } }
+
+  /* Над зоной лежит что-то постороннее (например, открытая панель
+     настроек) — в неё не бросаем */
+  if (cont) {
+    const el = document.elementFromPoint(x, y);
+    if (el && !zones.some(z => z.contains(el))) cont = null;
+  }
+  d.container = cont;
+  if (!cont) return;
+
+  /* Зона-приёмник без перестановки внутри (центр): часы и погода всегда
+     возвращаются в свой слот — решает сам бросок */
+  if (d.opts.insertable && !d.opts.insertable(cont)) return;
+
+  let ref = null;
+  for (const n of cont.children) {
+    if (n === d.card) continue;
+    if (!n.classList.contains("widget") && !n.classList.contains("wset")) continue;
+    const r = n.getBoundingClientRect();
+    if (y < r.top + r.height / 2) { ref = n; break; }
+  }
+  if (ref) {
+    if (d.card.nextElementSibling !== ref) cont.insertBefore(d.card, ref);
+  } else if (cont.lastElementChild !== d.card) {
+    cont.appendChild(d.card);
+  }
+}
+
+/* Прокрутка окна и внутренняя прокрутка рельса у края указателя */
+function _dndAutoScroll(x, y) {
+  const d = _dnd;
+  if (!d) return;
+  if (y < 70) window.scrollBy(0, -24);
+  else if (y > window.innerHeight - 70) window.scrollBy(0, 24);
+  const cont = d.container;
+  if (cont && cont.scrollHeight > cont.clientHeight + 4) {
+    const r = cont.getBoundingClientRect();
+    if (y < r.top + 48) cont.scrollTop -= 16;
+    else if (y > r.bottom - 48) cont.scrollTop += 16;
+  }
+}
+
+function _dndMove(e) {
+  const d = _dnd;
+  if (!d || e.pointerId !== d.pid) return;
+  if (!d.active) {
+    if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+    _dndBegin(e.clientX, e.clientY);
+  }
+  e.preventDefault();
+  _dndAutoScroll(e.clientX, e.clientY);
+  _dndPlace(e.clientX, e.clientY);
+}
+
+/* opts: containers() — куда можно бросать; onDrop(card, container);
+   onCancel(card) — отмена, раскладку надо вернуть как была. */
+function enableCardDnD(card, handle, opts) {
+  if (!handle) return;
+  handle.addEventListener("pointerdown", e => {
+    if (_dnd) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest("button, a, input, textarea, select, label, .switch, [contenteditable]")) return;
+    const r = card.getBoundingClientRect();
+    _dnd = {
+      card, opts, pid: e.pointerId,
+      x0: e.clientX, y0: e.clientY,
+      dx: e.clientX - r.left, dy: e.clientY - r.top,
+      rect: r, active: false, container: null, ghost: null,
+    };
+    window.addEventListener("pointermove", _dndMove, { passive: false });
+    window.addEventListener("pointerup", _dndUp);
+    window.addEventListener("pointercancel", _dndCancel);
+  });
+}
+
+/* Пустой рельс/центр имеют display:none — на время перетаскивания
+   показываем их пунктирным «карманом» (position:fixed, вёрстку не двигает).
+   Снимает само renderWidgets(). */
+function dndShowZone(el) {
+  if (!el || !el.classList.contains("hidden")) return;
+  el.classList.remove("hidden");
+  el.classList.add("dnd-zone");
+}
+
+function dndShowHero() {
+  const hero = document.getElementById("hero");
+  if (!hero) return;
+  const s1 = document.getElementById("hero-clock");
+  const s2 = document.getElementById("hero-weather");
+  if (s1) s1.classList.remove("hidden");
+  if (s2) s2.classList.remove("hidden");
+  dndShowZone(hero);
+}
+
 function renderWidgets() {
   const railR = document.getElementById("widget-rail");
   const railL = document.getElementById("widget-rail-left");
@@ -44,6 +222,11 @@ function renderWidgets() {
   const heroWeather = document.getElementById("hero-weather");
   if (heroClock) heroClock.innerHTML = "";
   if (heroWeather) heroWeather.innerHTML = "";
+
+  /* Следы «карманов» от незавершённого перетаскивания */
+  railR.classList.remove("dnd-zone");
+  if (railL) railL.classList.remove("dnd-zone");
+  if (hero) hero.classList.remove("dnd-zone");
 
   const split = (cfg.railLayout || "split") === "split";
 
@@ -63,32 +246,36 @@ function renderWidgets() {
       "</div>" +
       '<div class="w-body"></div>';
 
-    /* Порядок — кнопками ↑/↓ прямо на карточке, видно при наведении.
-       Часы и погода живут в hero и в рельсе не участвуют. */
-    if (def.id !== "clock" && def.id !== "weather" && typeof moveWidgetOrder === "function") {
-      const order = card.querySelector(".widget-head");
-      const box = h("span", "w-order");
-      const mk = (dir, lbl, sym) => {
-        const b = h("button", "w-obtn", sym);
-        b.type = "button";
-        b.title = lbl;
-        b.setAttribute("aria-label", tr(def.name) + ": " + tr(lbl).toLowerCase());
-        /* Гасим, если в этом рельсе дальше двигаться некуда */
-        if (typeof railMoveIndex === "function" && railMoveIndex(def.id, dir) < 0) b.disabled = true;
-        b.addEventListener("click", e => {
-          e.preventDefault();
-          e.stopPropagation();
-          moveWidgetOrder(def.id, dir);
-        });
-        return b;
-      };
-      box.append(mk(-1, tr("Выше"), "↑"), mk(1, tr("Ниже"), "↓"));
-      order.appendChild(box);
+    /* Перетаскивание: тянем карточку за шапку. Зоны сброса — левый и правый
+       рельсы, а у часов/погоды ещё и центр (туда возвращаются только они).
+       Порядок и сторона меняются прямо здесь (на клавиатуре то же из
+       настроек: Alt+↑/↓ и Alt+←/→). */
+    if (typeof enableCardDnD === "function") {
+      const isHeroCard = def.id === "clock" || def.id === "weather";
+      enableCardDnD(card, card.querySelector(".widget-head"), {
+        containers: () => {
+          const zones = [railR];
+          if (railL && split) zones.push(railL);
+          if (isHeroCard && hero) zones.push(hero);
+          return zones.filter(Boolean);
+        },
+        onBegin: () => {
+          if (split) { dndShowZone(railL); dndShowZone(railR); }
+          if (isHeroCard) dndShowHero();
+        },
+        /* центр — приёмник без перестановки внутри него */
+        insertable: c => c !== hero,
+        onDrop: (c, cont) => { if (typeof dropWidgetCard === "function") dropWidgetCard(c, cont); },
+        onCancel: () => {
+          renderWidgets();
+          if (typeof syncWidgetSettingsOrder === "function") syncWidgetSettingsOrder();
+        },
+      });
     }
 
     let target;
-    if (def.id === "clock") target = heroClock;
-    else if (def.id === "weather") target = heroWeather;
+    const inHero = (def.id === "clock" || def.id === "weather") && w.hero !== false;
+    if (inHero) target = def.id === "clock" ? heroClock : heroWeather;
     else if (!split) target = railR;
     else if (w.side === "left" && railL) target = railL;
     else target = railR;
@@ -383,7 +570,6 @@ async function initWeather() {
     navigator.geolocation.getCurrentPosition(pos => {
       w.lat = Number(pos.coords.latitude.toFixed(4));
       w.lon = Number(pos.coords.longitude.toFixed(4));
-      if (!w.city) w.city = "Моё местоположение";
       saveCfg();
       fetchWeather();
     }, () => {}, { timeout: 8000, maximumAge: 600000 });
@@ -422,7 +608,8 @@ WIDGETS.push({
     }
 
     const info = wmoInfo(w.data.code);
-    const city = tr(w.city || "Ваше местоположение");
+    /* Город — пользовательский текст (без перевода), геолокация — на текущем языке */
+    const city = w.city || tr("Ваше местоположение");
     const t = w.data;
     const minmax = (t.min != null && t.max != null)
       ? '<span class="wx-chip">' + t.min + "° / " + t.max + "°</span>"
@@ -492,11 +679,20 @@ WIDGETS.push({
    5. КАЛЬКУЛЯТОР
    ============================================================ */
 /* Разбор и вычисление выражения без eval: + − × ÷, постфиксный %,
-   унарный минус. Возвращает null, если выражение неполное/неверное. */
+   унарный минус. Разделители — текущие локали (см. numSeparators).
+   Возвращает null, если выражение неполное/неверное. */
 function calcEval(str) {
-  const s = String(str == null ? "" : str)
-    .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-")
-    .replace(/,/g, ".").replace(/\s+/g, "");
+  let s = String(str == null ? "" : str)
+    .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-");
+  /* Разделители разрядов (в т.ч. неразрывные пробелы) убираем */
+  s = s.replace(/[\s\u00A0\u2007\u202F]/g, "");
+  if (numSeparators().decimal === ",") {
+    s = s.replace(/,/g, ".");
+  } else {
+    /* В этой локали запятая — разделитель тысяч: 1,234 → 1234,
+       оставшиеся (непарные) запятые считаем десятичным разделителем */
+    s = s.replace(/,(?=\d{3}(?!\d))/g, "").replace(/,/g, ".");
+  }
   if (!s) return null;
   let i = 0;
   const peek = () => s[i];
@@ -537,15 +733,13 @@ function calcEval(str) {
   } catch (e) { return null; }
 }
 
-/* 1234.5 → "1 234,5" (узкий пробел-разделитель, запятая) */
+/* 1234.5 → «1 234,5» (ru) / “1,234.5” (en) — формат текущей локали */
 function calcFormat(n) {
   if (!isFinite(n)) return "";
-  const neg = n < 0;
-  let s = String(Number(Math.abs(n).toPrecision(12)));
-  if (s.includes("e")) return (neg ? "−" : "") + s;
-  const parts = s.split(".");
-  const ip = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, "\u2009");
-  return (neg ? "−" : "") + ip + (parts[1] ? "," + parts[1] : "");
+  const sign = n < 0 ? "−" : "";
+  const raw = String(Number(Math.abs(n).toPrecision(12)));
+  if (raw.includes("e")) return sign + raw;
+  return sign + new Intl.NumberFormat(langTag(), { maximumFractionDigits: 12 }).format(Number(raw));
 }
 
 WIDGETS.push({
@@ -688,14 +882,27 @@ function curParseAmount(str) {
   return isFinite(n) ? n : null;
 }
 
-/* Результат — через Intl, чтобы был символ валюты (₽, $, €) */
+/* Результат — через Intl, чтобы был символ валюты (₽, $, €).
+   В части локалей (en-* для RUB, KZT, THB, TRY…) символа у валюты нет и Intl
+   печатает ISO-код рядом с суммой: «RUB 8 282,12». Так быть не должно —
+   в этом случае берём узкий символ («₽8 282,12»), он есть почти у всех.
+   Если и узкого нет — оставляем код, но с пробелом. */
 function curFormat(n, code, prec) {
   if (!isFinite(n)) return "";
+  const opt = { style: "currency", currency: code };
+  if (prec > 0) { opt.minimumFractionDigits = prec; opt.maximumFractionDigits = prec; }
+  else { opt.minimumFractionDigits = 0; opt.maximumFractionDigits = 4; }
   try {
-    const opt = { style: "currency", currency: code };
-    if (prec > 0) { opt.minimumFractionDigits = prec; opt.maximumFractionDigits = prec; }
-    else { opt.minimumFractionDigits = 0; opt.maximumFractionDigits = 4; }
-    return new Intl.NumberFormat(langTag(), opt).format(n);
+    let out = new Intl.NumberFormat(langTag(), opt).format(n);
+    if (out.indexOf(code) >= 0) {
+      try {
+        const narrow = new Intl.NumberFormat(
+          langTag(), Object.assign({}, opt, { currencyDisplay: "narrowSymbol" })
+        ).format(n);
+        if (narrow.indexOf(code) < 0) out = narrow;
+      } catch (e2) { /* старый Intl без narrowSymbol — оставляем как есть */ }
+    }
+    return out;
   } catch (e) {
     return calcFormat(prec > 0 ? Number(n.toFixed(prec)) : n) + " " + code;
   }
@@ -1127,11 +1334,11 @@ WIDGETS.push({
         '<div class="tmr-time" role="button" tabindex="0" title="' + tr("Клик — задать время вручную") + '"></div>' +
         '<div class="tmr-edits hidden" role="group" aria-label="' + tr("Длительность таймера") + '">' +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="h" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Часы") + '"><span class="tmr-elbl">' + tr("ч") + "</span></label>" +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("часов") + '"><span class="tmr-elbl">' + tr("ч") + "</span></label>" +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="m" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Минуты") + '"><span class="tmr-elbl">' + tr("мин") + "</span></label>" +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("минут") + '"><span class="tmr-elbl">' + tr("мин") + "</span></label>" +
           '<label class="tmr-ebox"><input class="tmr-ein" data-u="s" type="number" min="0" max="99" ' +
-            'inputmode="numeric" spellcheck="false" aria-label="' + tr("Секунды") + '"><span class="tmr-elbl">' + tr("сек") + "</span></label>" +
+            'inputmode="numeric" spellcheck="false" aria-label="' + tr("секунд") + '"><span class="tmr-elbl">' + tr("сек") + "</span></label>" +
         "</div>" +
       "</div>" +
       '<div class="tmr-bar"><div class="tmr-fill" style="width:100%"></div></div>' +

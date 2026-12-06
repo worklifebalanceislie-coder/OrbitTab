@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "OrbitTab"
+  },
+  "extDescription": {
+    "message": "New tab with widgets (clock, calendar, weather, notes, calculator, currency converter, timer), search, automatic tile colors based on the site's branding and appearance settings"
+  }
+}

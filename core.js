@@ -17,7 +17,7 @@ const APP_VERSION = "1.4";
 
 const DEFAULT_CFG = {
   version: 2,
-  /* Язык интерфейса: "ru" | "en" */
+  /* Язык интерфейса — код из реестра LANGS (см. i18n.js) */
   lang: "ru",
   theme: "dark",
   accent: "#6c8cff",
@@ -103,11 +103,15 @@ async function loadCfg() {
     ? clamp(cfg.tileScale, 0.7, 1.5) : 1;
 
   // Миграция: неизвестный язык интерфейса
-  if (cfg.lang !== "ru" && cfg.lang !== "en") cfg.lang = "ru";
+  if (!isLang(cfg.lang)) cfg.lang = BASE_LANG;
 
-  // Миграция: старые значения раскладки виджетов (была «сетка 2×»)
-  if (cfg.railLayout === "grid") cfg.railLayout = "column";
-  else if (cfg.railLayout !== "column" && cfg.railLayout !== "split") cfg.railLayout = "split";
+  // Миграция: город погоды раньше сохранялся уже переведённой строкой
+  const wc = cfg.widgets && cfg.widgets.weather;
+  if (wc && (wc.city === "Моё местоположение" || wc.city === "My location")) wc.city = "";
+
+  // Миграция: переключатель «Колонка/По сторонам» убран — сторона и порядок
+  // задаются перетаскиванием, поэтому всегда режим «По сторонам»
+  cfg.railLayout = "split";
 
   // Миграция: порядок виджетов — полный список из дефолтов
   const wIds = Object.keys(DEFAULT_CFG.widgets);

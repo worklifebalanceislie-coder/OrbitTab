@@ -1,16 +1,38 @@
 /* ============================================================
-   OrbitTab · i18n.js — интерфейсные языки (русский, английский)
+   OrbitTab · i18n.js — интерфейсные языки
 
-   Ключ перевода — сама русская строка:
-   - в русском режиме возвращается как есть (словарь не нужен);
-   - в английском ищется в STRINGS_EN, при отсутствии — возврат
-     исходной строки (интерфейс не «ломается», просто остаётся русским).
+   Ключ перевода — сама русская строка (базовый язык BASE_LANG):
+   - на базовом языке возвращается как есть (словарь не нужен);
+   - на остальных ищется в словаре текущего языка, при отсутствии —
+     возврат исходной строки (интерфейс не «ломается», просто
+     остаётся на базовом языке).
 
-   Подстановка {0}, {1}… работает в обоих режимах.
+   Подстановка {0}, {1}… работает на всех языках.
+
+   --- КАК ДОБАВИТЬ НОВЫЙ ЯЗЫК --------------------------------
+   1) В LANGS добавить объект:
+        { code: "de", nativeName: "Deutsch", locale: "de-DE",
+          searchLang: "de", wikipedia: "de" }
+      (nativeName — самоназвание языка, показывается в селекторе
+       языка без перевода; locale — тег Intl для дат и чисел;
+       searchLang/wikipedia — параметры внешних сервисов)
+   2) Объявить словарь STRINGS_DE = { "Русская строка": "…" }
+      и дописать его в объект STRINGS под ключом "de".
+   3) Всё: селектор языка, локали, поиск и статический текст
+      подхватятся автоматически.
    ============================================================ */
 "use strict";
 
-let LANG = "ru";
+/* Базовый язык: его строки — ключи перевода */
+const BASE_LANG = "ru";
+
+/* Реестр доступных языков (порядок = порядок в селекторе) */
+const LANGS = [
+  { code: "ru", nativeName: "Русский", locale: "ru-RU", searchLang: "ru", wikipedia: "ru" },
+  { code: "en", nativeName: "English", locale: "en-US", searchLang: "en", wikipedia: "en" },
+];
+
+let LANG = BASE_LANG;
 
 const STRINGS_EN = {
   /* --- Оболочка (newtab.html) --- */
@@ -30,7 +52,6 @@ const STRINGS_EN = {
   "Название": "Title",
   "Например, YouTube": "e.g. YouTube",
   "Ссылка": "Link",
-  "youtube.com": "youtube.com",
   "Цвет плитки": "Tile color",
   "Сохранить": "Save",
   "Отмена": "Cancel",
@@ -114,15 +135,6 @@ const STRINGS_EN = {
   "Космос 3D": "3D Space",
   "Размер": "Size",
   "Масштаб плиток: от 70% до 150% от базового размера": "Tile scale: from 70% to 150% of the base size",
-  "Расположение": "Layout",
-  "Колонка": "Column",
-  "По сторонам": "Both sides",
-  "Колонка — все рельс-виджеты справа. По сторонам — календарь, заметки, калькулятор, конвертер и таймер распределяются между левым и правым рельсами (см. «Сторона» у каждого виджета)":
-    "Column — all rail widgets on the right. Both sides — calendar, notes, calculator, converter and timer are split between the left and right rails (see «Side» on each widget)",
-  "Сторона": "Side",
-  "Слева": "Left",
-  "Справа": "Right",
-  "Действует при расположении «По сторонам»": "Applies when the layout is «Both sides»",
   "О проекте": "About",
   "OrbitTab {0} — новая вкладка с виджетами, авто-цветом плиток и 4 режимами сетки.":
     "OrbitTab {0} — a new tab with widgets, automatic tile colors and 4 grid layouts",
@@ -143,10 +155,6 @@ const STRINGS_EN = {
   "Моё местоположение": "My location",
   "Доступ к геолокации запрещён": "Location access denied",
   "Заметки очищены": "Notes cleared",
-
-  /* --- Виджеты: общее --- */
-  "Выше": "Move up",
-  "Ниже": "Move down",
 
   /* --- Часы --- */
   "Часы": "Clock",
@@ -178,7 +186,6 @@ const STRINGS_EN = {
 
   /* --- Погода --- */
   "Погода": "Weather",
-  "Моё местоположение": "My location",
   "Единицы": "Units",
   "Обновлять": "Refresh every",
   "15 мин": "15 min",
@@ -255,9 +262,6 @@ const STRINGS_EN = {
   "Звуковой сигнал": "Sound signal",
   "Клик — задать время вручную": "Click to set the time manually",
   "Длительность таймера": "Timer duration",
-  "Часы": "Hours",
-  "Минуты": "Minutes",
-  "Секунды": "Seconds",
   "ч": "h",
   "мин": "min",
   "сек": "sec",
@@ -268,17 +272,47 @@ const STRINGS_EN = {
   "Таймер завершён": "Timer finished",
 };
 
-/* Локаль для форматирования дат и чисел */
-function langTag() { return LANG === "en" ? "en-US" : "ru-RU"; }
+/* Словари по коду языка. Новый язык: STRINGS.xx = {…} (+ запись в LANGS) */
+const STRINGS = { en: STRINGS_EN };
 
-function isLang(v) { return v === "en" || v === "ru"; }
+/* ------------------------------------------------------------
+   Реестр языков
+   ------------------------------------------------------------ */
+function langDef(code) {
+  const c = code === undefined || code === null ? LANG : code;
+  return LANGS.find(l => l.code === c) || langDef(BASE_LANG);
+}
+
+function isLang(v) { return LANGS.some(l => l.code === v); }
+
+/* Список языков для селектора: [{ code, name }] */
+function langOptions() { return LANGS.map(l => ({ code: l.code, name: l.nativeName })); }
+
+/* Локаль для форматирования дат и чисел */
+function langTag() { return langDef().locale; }
+
+/* Разделители чисел текущей локали (ru: «1 234,5», en: “1,234.5”) */
+function numSeparators() {
+  const tag = langTag();
+  if (numSeparators._tag === tag) return numSeparators._v;
+  const parts = new Intl.NumberFormat(tag).formatToParts(1234.5);
+  const get = t => (parts.find(p => p.type === t) || {}).value;
+  numSeparators._tag = tag;
+  numSeparators._v = { group: get("group") || " ", decimal: get("decimal") || "." };
+  return numSeparators._v;
+}
+
+/* Параметры внешних сервисов: поиск, википедия */
+function searchLangCode() { return langDef().searchLang || BASE_LANG; }
+function wikipediaLang() { return langDef().wikipedia || BASE_LANG; }
 
 /* Перевод: s — русская строка-ключ, дальше — подстановки {0}, {1}… */
 function tr(s, ...args) {
   const key = String(s == null ? "" : s);
   let out = key;
-  if (LANG === "en" && Object.prototype.hasOwnProperty.call(STRINGS_EN, key)) {
-    out = STRINGS_EN[key];
+  const dict = STRINGS[LANG];
+  if (dict && LANG !== BASE_LANG && Object.prototype.hasOwnProperty.call(dict, key)) {
+    out = dict[key];
   }
   if (args.length) {
     out = out.replace(/\{(\d+)\}/g, (m, i) =>
@@ -307,6 +341,16 @@ function applyLangStatic() {
   document.querySelectorAll("[data-i18n-label]").forEach(el => {
     el.setAttribute("aria-label", tr(el.getAttribute("data-i18n-label")));
   });
+}
+
+/* Смена языка: только статика. Всё, что строится скриптов
+   (плитки, виджеты, панель настроек), перерисовывается вызывающей
+   стороной — см. applyLangEverywhere() в newtab.js */
+function setLang(code) {
+  if (!isLang(code) || code === LANG) return false;
+  LANG = code;
+  applyLangStatic();
+  return true;
 }
 
 /* Язык берём из зеркала конфига в localStorage, чтобы статика

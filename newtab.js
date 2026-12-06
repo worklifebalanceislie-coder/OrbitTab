@@ -33,7 +33,7 @@ const ENGINE_SEARCH_URL = [
   { match: "duck", url: "https://duckduckgo.com/?q=" },
   { match: "bing", url: "https://www.bing.com/search?q=" },
   { match: "google", url: "https://www.google.com/search?q=" },
-  { match: "wiki", url: "https://ru.wikipedia.org/w/index.php?search=" },
+  { match: "wiki", url: "https://{wiki}.wikipedia.org/w/index.php?search=" },
   { match: "github", url: "https://github.com/search?q=" },
   { match: "brave", url: "https://search.brave.com/search?q=" },
   { match: "ecosia", url: "https://www.ecosia.org/search?q=" },
@@ -215,7 +215,9 @@ document.getElementById("search-form").addEventListener("submit", function (e) {
 
 function fallbackSearchUrl(query) {
   const hit = matchEngine(ENGINE_SEARCH_URL, currentEngineName);
-  return (hit ? hit.url : "https://duckduckgo.com/?q=") + encodeURIComponent(query);
+  const base = hit ? hit.url : "https://duckduckgo.com/?q=";
+  /* {wiki} — википедия на текущем языке интерфейса */
+  return base.replace("{wiki}", wikipediaLang()) + encodeURIComponent(query);
 }
 
 /* ============================================================
@@ -1289,8 +1291,9 @@ function buildCityControl() {
   btn.type = "button";
 
   const results = h("div", "city-results");
+  const cityNow = w.city || (w.lat != null ? tr("Ваше местоположение") : "");
   const status = h("div", "field-hint",
-    w.city ? tr("Сейчас: <b>{0}</b>", w.city) : tr("Введите название и выберите из списка"));
+    cityNow ? tr("Сейчас: <b>{0}</b>", cityNow) : tr("Введите название и выберите из списка"));
 
   async function search() {
     const q = input.value.trim();
@@ -1301,7 +1304,8 @@ function buildCityControl() {
     results.innerHTML = "";
     try {
       const res = await fetch(
-        "https://geocoding-api.open-meteo.com/v1/search?count=10&language=ru&format=json&name=" + encodeURIComponent(q)
+        "https://geocoding-api.open-meteo.com/v1/search?count=10&language=" +
+        searchLangCode() + "&format=json&name=" + encodeURIComponent(q)
       );
       const j = await res.json();
       if (reqId !== search.reqId) return; /* устаревший запрос — его результат не нужен */
@@ -1440,45 +1444,72 @@ function orderedWidgets() {
   });
 }
 
-/* Сторона рельса виджета в текущем расположении (null — не рельс-виджет) */
+/* Сторона рельса виджета в текущем расположении (null — не рельс-виджет:
+   часы и погода живут в центре, пока их не перетащили в рельс) */
 function widgetRailSide(id) {
-  if (id === "clock" || id === "weather") return null;
-  if ((cfg.railLayout || "split") !== "split") return "right";
   const w = cfg.widgets[id];
+  if ((id === "clock" || id === "weather") && (!w || w.hero !== false)) return null;
+  if ((cfg.railLayout || "split") !== "split") return "right";
   return w && w.side === "left" ? "left" : "right";
 }
 
-/* Индекс ближайшего виджета ТОЙ ЖЕ стороны в направлении dir (-1 — нет).
-   Выключенные виджеты пропускаем: перестановка с невидимым ничего не
-   меняет на экране — кнопка в такую сторону просто гаснет. */
-function railMoveIndex(id, dir) {
-  const order = cfg.widgetOrder;
-  const i = order.indexOf(id);
-  const side = widgetRailSide(id);
-  if (i < 0 || !side) return -1;
-  for (let j = i + dir; j >= 0 && j < order.length; j += dir) {
-    if (widgetRailSide(order[j]) !== side) continue;
-    const nw = cfg.widgets[order[j]];
-    if (nw && nw.on === false) continue;
-    return j;
-  }
-  return -1;
-}
+/* Бросок карточки: центр (только для часов/погоды) или рельс. Карточка уже
+   стоит в нужном месте DOM — переносим это в cfg (сторону и порядок) и
+   перестраиваем. */
+function dropWidgetCard(card, container) {
+  const id = card && card.dataset ? card.dataset.widget : null;
+  if (!id) return;
+  const w = cfg.widgets[id];
+  const cont = container || (card && card.parentElement);
+  if (!cont) return;
+  const isHeroId = id === "clock" || id === "weather";
 
-/* Перемещение виджета вверх/вниз. Очередь одна на оба рельса, поэтому
-   соседом считаем только виджет с той же стороны — иначе обмен с виджетом
-   из другого рельса ничего не меняет визуально и кнопку приходится жать
-   несколько раз. */
-function moveWidgetOrder(id, dir) {
+  /* В центре (над поиском) живут только часы и погода */
+  const inHero = cont.id === "hero" || !!(cont.closest && cont.closest("#hero"));
+  if (inHero) {
+    if (!isHeroId || !w) return;
+    w.hero = true;
+    saveCfg(true);
+    renderWidgets();
+    syncWidgetSettingsOrder();
+    return;
+  }
+
+  const side = cont.id === "widget-rail-left" ? "left" : "right";
+  if (w) {
+    if (isHeroId) w.hero = false;            /* вышли из центра в рельс */
+    if ((cfg.railLayout || "split") === "split") w.side = side;
+  }
+
+  /* Перед какой карточкой встала — тот id и ищем в списке своей стороны */
+  let nextId = null;
+  for (let n = card.nextElementSibling; n; n = n.nextElementSibling) {
+    if (n.classList.contains("widget") && n.dataset.widget) { nextId = n.dataset.widget; break; }
+  }
   const order = cfg.widgetOrder;
-  const j = railMoveIndex(id, dir);
-  if (j < 0) return;
-  const i = order.indexOf(id);
-  order[i] = order[j];
-  order[j] = id;
+  const ids = order.filter(x => widgetRailSide(x) === side && x !== id);
+  const at = nextId && ids.indexOf(nextId) >= 0 ? ids.indexOf(nextId) : ids.length;
+  ids.splice(at, 0, id);
+  let k = 0;
+  for (let i = 0; i < order.length; i++) {
+    if (widgetRailSide(order[i]) === side) order[i] = ids[k++];
+  }
   saveCfg(true);
   renderWidgets();
   syncWidgetSettingsOrder();
+}
+
+/* Порядок карточек настроек → cfg.widgetOrder (та же очередь у рельсов) */
+function persistSettingsOrder(rerender) {
+  const list = document.querySelector(".widget-settings");
+  if (!list) return false;
+  const ids = Array.from(list.querySelectorAll(":scope > .wset"))
+    .map(c => c.dataset.widget).filter(Boolean);
+  if (!ids.length) return false;
+  cfg.widgetOrder = ids.concat(cfg.widgetOrder.filter(x => ids.indexOf(x) < 0));
+  saveCfg(true);
+  if (rerender) renderWidgets();
+  return true;
 }
 
 /* Переставляем карточки настроек по новому порядку (панель может быть открыта) */
@@ -1675,16 +1706,18 @@ function buildDrawer() {
   drawerRefs.accentWell = accentWell;
   sLook.body.appendChild(accentField);
 
-  /* Язык интерфейса. Словарь применяется на старте скриптов, поэтому
-     после смены языка вкладку перезагружаем — переводится всё разом. */
+  /* Язык интерфейса. Опции строятся из реестра LANGS (i18n.js),
+     новый язык появляется здесь сам. Словарь применяется сразу —
+     перерисовываем всё, что строится скриптов. */
   sLook.body.appendChild(field("Язык", segment(
-    [{ v: "ru", t: "Русский" }, { v: "en", t: "English" }],
-    cfg.lang || "ru",
+    langOptions().map(o => ({ v: o.code, t: o.name })),
+    cfg.lang || BASE_LANG,
     v => {
-      if (v === (cfg.lang || "ru")) return;
+      if (v === (cfg.lang || BASE_LANG)) return;
       cfg.lang = v;
       saveCfg(true);
-      location.reload();
+      setLang(v);
+      applyLangEverywhere();
     }
   ), "Интерфейс и форматы дат"));
 
@@ -1727,16 +1760,12 @@ function buildDrawer() {
   /* --- Виджеты --- */
   const sW = sectionBlock("widgets", "Виджеты");
   body.appendChild(sW.sec);
-  sW.body.appendChild(field("Расположение", drawerRefs.rail = segment(
-    [{ v: "column", t: "Колонка" }, { v: "split", t: "По сторонам" }],
-    cfg.railLayout || "split",
-    v => { cfg.railLayout = v; saveCfg(true); applyRailLayout(); renderWidgets(); }
-  ), "Колонка — все рельс-виджеты справа. По сторонам — календарь, заметки, калькулятор, конвертер и таймер распределяются между левым и правым рельсами (см. «Сторона» у каждого виджета)"));
 
   const widgetList = h("div", "widget-settings");
-  const railWidgetIds = WIDGETS.map(d => d.id).filter(id => id !== "clock" && id !== "weather");
 
-  /* Порядок задаётся кнопками ↑/↓ прямо на карточках виджетов (при наведении) */
+  /* Порядок и сторона — drag & drop: карточку тянем за шапку (в списке —
+     порядок, в рельсах на странице — порядок и сторона). Для клавиатуры:
+     Alt+↑/↓ — порядок, Alt+←/→ — сторона. */
   /* Аккордеон: раскрыт может быть только один виджет за раз */
   const wsetSetters = [];
   orderedWidgets().forEach(def => {
@@ -1806,14 +1835,44 @@ function buildDrawer() {
     });
     syncOpen();
 
-    /* Сторона рельса — только для виджетов, живущих в рельсе */
-    if (railWidgetIds.includes(def.id)) {
-      bodyEl.appendChild(field("Сторона", segment(
-        [{ v: "left", t: "Слева" }, { v: "right", t: "Справа" }],
-        w.side === "left" ? "left" : "right",
-        v => { w.side = v; saveCfg(true); renderWidgets(); }
-      ), "Действует при расположении «По сторонам»"));
+    /* Перетаскивание карточки в списке настроек — меняет порядок */
+    if (typeof enableCardDnD === "function") {
+      enableCardDnD(card, head, {
+        containers: () => [widgetList],
+        onDrop: () => persistSettingsOrder(true),
+        onCancel: syncWidgetSettingsOrder,
+      });
     }
+
+    /* Клавиатура вместо старых кнопок ↑/↓ и «Слева/Справа»:
+       Alt+↑/↓ — порядок, Alt+←/→ — сторона (часы/погоду — убрать из
+       центра в рельс) */
+    head.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
+    head.addEventListener("keydown", e => {
+      if (e.target.closest(".switch")) return;
+      if (!e.altKey) return;
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const dir = e.key === "ArrowUp" ? -1 : 1;
+        const sib = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
+        if (!sib || !sib.classList.contains("wset")) return;
+        e.preventDefault();
+        if (dir < 0) widgetList.insertBefore(card, sib);
+        else widgetList.insertBefore(sib, card);
+        persistSettingsOrder(true);
+        head.focus();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        if ((cfg.railLayout || "split") !== "split") return;
+        const side = e.key === "ArrowLeft" ? "left" : "right";
+        const isHeroId = def.id === "clock" || def.id === "weather";
+        const inHero = isHeroId && w.hero !== false;
+        if (!inHero && w.side === side) return;
+        e.preventDefault();
+        w.side = side;
+        if (inHero) w.hero = false;
+        saveCfg(true);
+        renderWidgets();
+      }
+    });
 
     card.appendChild(bodyEl);
     widgetList.appendChild(card);
@@ -1872,7 +1931,6 @@ function syncDrawer() {
   if (r.tileMode) r.tileMode.setValue(cfg.tileColorMode);
   if (r.tileSw) r.tileSw.setValue(cfg.tileColor);
   if (r.tileWell) r.tileWell.setValue(cfg.tileColor);
-  if (r.rail) r.rail.setValue(cfg.railLayout || "split");
 }
 
 /* Открытие панели с автоскроллом к нужной секции */
@@ -1930,7 +1988,9 @@ function runAction(act) {
       const w = cfg.widgets.weather;
       w.lat = Number(pos.coords.latitude.toFixed(4));
       w.lon = Number(pos.coords.longitude.toFixed(4));
-      w.city = tr("Моё местоположение");
+      /* Город не сохраняем — при рендере подписывается «Ваше местоположение»
+         на текущем языке (сохранённый текст менять язык уже не умеет) */
+      w.city = "";
       w.data = null;
       w.fetchedAt = 0;
       saveCfg(true);
@@ -1951,6 +2011,39 @@ function runAction(act) {
 /* ============================================================
    13. ОБОЛОЧКА И ИНИЦИАЛИЗАЦИЯ
    ============================================================ */
+
+/* Заголовок и плейсхолдер поиска — от текущего поисковика и языка */
+function syncSearchLang() {
+  if (engineBtn && searchInput) {
+    engineBtn.title = tr("Поисковик: {0}", currentEngineName);
+    searchInput.placeholder = tr("Поиск в {0}…", currentEngineName);
+  }
+}
+
+/* Переводим всё, что построено скриптов: статика уже применена
+   в setLang(), здесь — плитки, виджеты и панель настроек */
+function applyLangEverywhere() {
+  /* Какая карточка виджета была раскрыта — откроем её снова после пересборки */
+  const openCard = document.querySelector(".wset.open");
+
+  buildDrawer();
+  if (openCard) {
+    const head = document.querySelector('.wset[data-widget="' + openCard.dataset.widget + '"] .wset-head');
+    if (head) head.click();
+  }
+
+  renderSites();
+  renderWidgets();
+  syncSearchLang();
+
+  /* Открытые попапы собирались под старый язык — закрываем */
+  closeTilePalette();
+  const modal = document.getElementById("add-modal");
+  if (modal && !modal.classList.contains("hidden")) {
+    modal.querySelector("h3").textContent = tr(editingSiteId ? "Редактировать сайт" : "Добавить сайт");
+  }
+}
+
 function bindShell() {
   const panel = document.getElementById("settings-panel");
   document.getElementById("settings-btn").addEventListener("click", () => {

@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "OrbitTab",
+  "name": "__MSG_extName__",
   "version": "1.4",
-  "description": "Новая вкладка с виджетами (часы, календарь, погода, заметки, калькулятор, конвертер валют, таймер), поиском, авто-цветом плиток по цвету сайта и настройками оформления",
+  "description": "__MSG_extDescription__",
+  "default_locale": "ru",
   "permissions": ["storage", "search"],
   "chrome_url_overrides": {
     "newtab": "newtab.html"

@@ -389,6 +389,52 @@ let draggedIndex = null;
 let isSwapping = false;
 const iconCache = {};
 
+/* Плавная перестановка плиток — «догоняющий» rAF-цикл.
+   Почему не transition/WAAPI: при живом перетаскивании свапы идут
+   каждые ~140мс, и каждый перезапуск анимации сбрасывал скорость
+   заново — плитка тормозила и снова разгонялась, что выглядело как
+   дёрганые «прыжки по пикселю». Здесь смещение переносится на новый
+   элемент после пересборки сетки и экспоненциально сходится к нулю:
+   скорость сохраняется между свапами, движение непрерывное. */
+let _flipLoop = null;
+let _flipLastT = 0;
+const _flipOffsets = new Map();   /* el -> { x, y } — текущее смещение */
+
+function _flipApply(el, off) {
+  /* Всегда через `translate`: покачивание пузырьков живёт на transform,
+     ховер у пузырьков — на translate/scale, у остальных — на transform.
+     Inline-translate перекрывает ховер на время погони и складывается
+     с покачиванием; после очистки всё возвращается из CSS */
+  el.style.translate = off.x.toFixed(2) + "px " + off.y.toFixed(2) + "px";
+}
+
+function _flipTick(now) {
+  const dt = _flipLastT ? Math.min(64, now - _flipLastT) : 16;
+  _flipLastT = now;
+  const k = 1 - Math.exp(-dt / 65);   /* τ≈65мс: быстрый старт, мягкая посадка */
+  for (const [el, off] of _flipOffsets) {
+    if (!el.isConnected) { _flipOffsets.delete(el); continue; }
+    off.x *= 1 - k;
+    off.y *= 1 - k;
+    if (Math.abs(off.x) < 0.15 && Math.abs(off.y) < 0.15) {
+      /* Достигли цели — снимаем inline-стили, чтобы ховер и анимация
+         покачивания снова шли из CSS, а не «залипли» */
+      el.style.translate = "";
+      el.style.transform = "";
+      el.style.transition = "";
+      _flipOffsets.delete(el);
+    } else {
+      _flipApply(el, off);
+    }
+  }
+  if (_flipOffsets.size) {
+    _flipLoop = requestAnimationFrame(_flipTick);
+  } else {
+    _flipLoop = null;
+    _flipLastT = 0;
+  }
+}
+
 function animateGridReorder(mutateSitesCallback) {
   const oldRects = new Map();
   document.querySelectorAll("#bookmarks-grid .tile").forEach(el => {
@@ -399,6 +445,10 @@ function animateGridReorder(mutateSitesCallback) {
   mutateSitesCallback();
   renderSites();
 
+  /* У пузырьков ховер-подъём анимируется через translate (см. style.css) —
+     на время погони гасим этот переход, иначе каждая запись смещения
+     «догоняла бы» сама себя; box-shadow/scale оставляем плавными */
+  const suppressFlipTransition = currentShape === "bubble";
   document.querySelectorAll("#bookmarks-grid .tile").forEach(el => {
     const key = el.dataset.key;
     if (!key) return;
@@ -410,15 +460,27 @@ function animateGridReorder(mutateSitesCallback) {
     const dy = oldRect.top - newRect.top;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
 
-    el.style.transition = "none";
-    el.style.transform = "translate(" + dx + "px, " + dy + "px)";
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        el.style.transition = "transform 0.32s cubic-bezier(0.2, 0.85, 0.25, 1)";
-        el.style.transform = "";
-      });
-    });
+    /* Продолжаем с текущего визуального смещения (gBCR уже учитывает
+       inline-стили незавершённой анимации) — непрерывность между свапами */
+    const prev = _flipOffsets.get(el);
+    const off = {
+      x: dx + (prev ? prev.x : 0),
+      y: dy + (prev ? prev.y : 0)
+    };
+    _flipOffsets.set(el, off);
+    if (suppressFlipTransition) {
+      el.style.transition = "scale 0.22s ease, box-shadow 0.22s ease, filter 0.22s ease";
+    }
+    /* Стартовое состояние — сразу, до первого кадра: иначе плитка один
+       кадр стояла бы на новом месте, а потом «отпрыгивала» назад */
+    _flipApply(el, off);
   });
+
+  if (!_flipOffsets.size) return;
+  if (!_flipLoop) {
+    _flipLastT = 0;
+    _flipLoop = requestAnimationFrame(_flipTick);
+  }
 }
 
 function checkLiveSwap(clientX, clientY) {
@@ -860,18 +922,45 @@ function renderSites() {
     return;
   }
 
-  /* Квадраты, шестигранники и пузырьки — ряды */
-  const availableWidth = grid.clientWidth || Math.min(window.innerWidth - 40, 860);
-  const baseW = currentShape === "hex" ? 132 : currentShape === "bubble" ? 140 : 138;
-  const tileW = baseW * (cfg.tileScale || 1);
-  const maxPerRow = Math.max(3, Math.floor(availableWidth / tileW));
+  /* Квадраты, шестигранники и пузырьки — ряды. Размер плитки и зазор
+     замеряем по факту (медиазапросы и --tile-scale меняют CSS), поэтому
+     на узких окнах плитки переносятся по строкам ровно столько, сколько
+     помещается, — ничего не налезает и не «лоснится» рядами по три */
   const isStaggered = currentShape === "hex";
+
+  /* Пробная плитка: снимаем реальную ширину до раскладки */
+  const probe = allElements[0];
+  if (probe) grid.appendChild(probe);
+  const probeW = probe ? probe.getBoundingClientRect().width : 0;
+  if (probe && probe.parentElement === grid) grid.removeChild(probe);
+
+  /* Зазор между плитками в ряду — из стилей текущей формы */
+  const probeRow = h("div", "grid-row");
+  grid.appendChild(probeRow);
+  const rowGap = parseFloat(getComputedStyle(probeRow).columnGap) || 0;
+  grid.removeChild(probeRow);
+
+  const avail = grid.clientWidth || Math.min(window.innerWidth - 48, 860);
+  const tileW = probeW || 118;
+  const maxPerRow = Math.max(1, Math.floor((avail + rowGap + 1) / (tileW + rowGap)));
 
   let cursor = 0;
   let rowIndex = 0;
   while (cursor < allElements.length) {
-    const rowLimit = (isStaggered && rowIndex % 2 === 1) ? Math.max(2, maxPerRow - 1) : maxPerRow;
+    /* Соты: нечётный ряд на одну соту меньше — «шахматный» сдвиг;
+       при узком окне (одна сота в ряд) сдвиг не нужен */
+    const rowLimit = (isStaggered && rowIndex % 2 === 1)
+      ? (maxPerRow > 1 ? maxPerRow - 1 : 1)
+      : maxPerRow;
     const rowEl = h("div", "grid-row");
+    if (!isStaggered) {
+      /* Квадраты и пузырьки: ряды одинаковой ширины (по вместимости
+         строки) и с выключкой влево — блок плиток остаётся
+         прямоугольным, короткая последняя строка не уезжает в центр */
+      const rowW = Math.min(avail, maxPerRow * tileW + (maxPerRow - 1) * rowGap);
+      rowEl.style.width = rowW + "px";
+      rowEl.style.justifyContent = "flex-start";
+    }
     const rowItems = allElements.slice(cursor, cursor + rowLimit);
     rowItems.forEach(el => rowEl.appendChild(el));
 
@@ -1189,6 +1278,31 @@ function fileZone() {
     const info = h("div", "fp-info");
     info.appendChild(h("div", "fp-name", cfg.bgName || tr("Своё изображение")));
     info.appendChild(h("div", "fp-hint", tr("Изображение фона")));
+
+    /* Новое изображение можно выбрать, не убирая старое — замена
+       на месте (та же зона загрузки + перетаскивание на превью) */
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.className = "hidden-input";
+    input.addEventListener("change", () => {
+      const f = input.files && input.files[0];
+      input.value = "";
+      if (f) pickBackgroundImage(f);
+    });
+    const replace = h("button", "btn btn-ghost", icon("upload", 14) + "<span>" + tr("Заменить") + "</span>");
+    replace.type = "button";
+    replace.addEventListener("click", () => input.click());
+
+    prev.addEventListener("dragover", e => { e.preventDefault(); prev.classList.add("drag"); });
+    prev.addEventListener("dragleave", () => prev.classList.remove("drag"));
+    prev.addEventListener("drop", e => {
+      e.preventDefault();
+      prev.classList.remove("drag");
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f && f.type.indexOf("image/") === 0) pickBackgroundImage(f);
+    });
+
     const remove = h("button", "btn btn-ghost", icon("trash", 14) + "<span>" + tr("Убрать") + "</span>");
     remove.type = "button";
     remove.addEventListener("click", () => {
@@ -1199,7 +1313,9 @@ function fileZone() {
       refreshBgSection();
       toast(tr("Фон сброшен на тему по умолчанию"));
     });
-    prev.append(img, info, remove);
+    const actions = h("div", "fp-actions");
+    actions.append(replace, remove);
+    prev.append(img, info, actions, input);
     wrap.appendChild(prev);
     return wrap;
   }
@@ -1444,40 +1560,79 @@ function orderedWidgets() {
   });
 }
 
-/* Сторона рельса виджета в текущем расположении (null — не рельс-виджет:
-   часы и погода живут в центре, пока их не перетащили в рельс) */
+/* Сторона рельса виджета в текущем раскладке (null — виджет в центре,
+   в одном из слотов cfg.heroSlots) */
 function widgetRailSide(id) {
+  if (Array.isArray(cfg.heroSlots) && cfg.heroSlots.indexOf(id) >= 0) return null;
   const w = cfg.widgets[id];
-  if ((id === "clock" || id === "weather") && (!w || w.hero !== false)) return null;
   if ((cfg.railLayout || "split") !== "split") return "right";
   return w && w.side === "left" ? "left" : "right";
 }
 
-/* Бросок карточки: центр (только для часов/погоды) или рельс. Карточка уже
-   стоит в нужном месте DOM — переносим это в cfg (сторону и порядок) и
-   перестраиваем. */
+/* Какой слот центра имеется в виду при броске: сам слот — точно по нему;
+   центр целиком — по позиции указателя, иначе первый свободный слот */
+function heroSlotIndexFor(cont) {
+  if (!cont) return -1;
+  if (cont.id === "hero-clock") return 0;
+  if (cont.id === "hero-weather") return 1;
+  if (cont.id !== "hero") return -1;
+
+  const els = [document.getElementById("hero-clock"), document.getElementById("hero-weather")];
+  const p = window.__dndLast;
+  if (p) {
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return i;
+    }
+    const hr = cont.getBoundingClientRect();
+    if (hr.width && p.x < hr.left + hr.width / 2) return 0;
+    if (hr.width) return 1;
+  }
+  const slots = Array.isArray(cfg.heroSlots) ? cfg.heroSlots : [];
+  for (let i = 0; i < els.length; i++) if (els[i] && !slots[i]) return i;
+  return els[0] ? 0 : -1;
+}
+
+/* Бросок карточки: центр (слот) или рельс. Карточка уже стоит в нужном
+   месте DOM — переносим это в cfg (слот/сторону и порядок) и перестраиваем.
+   Любой виджет можно поставить в любой слот центра; занятый слот
+   вытесняет своего жильца в рельс. */
 function dropWidgetCard(card, container) {
   const id = card && card.dataset ? card.dataset.widget : null;
   if (!id) return;
   const w = cfg.widgets[id];
   const cont = container || (card && card.parentElement);
   if (!cont) return;
-  const isHeroId = id === "clock" || id === "weather";
 
-  /* В центре (над поиском) живут только часы и погода */
-  const inHero = cont.id === "hero" || !!(cont.closest && cont.closest("#hero"));
-  if (inHero) {
-    if (!isHeroId || !w) return;
-    w.hero = true;
+  let slots = (Array.isArray(cfg.heroSlots) ? cfg.heroSlots : []).slice(0, 2);
+  while (slots.length < 2) slots.push(null);
+
+  const slotIdx = heroSlotIndexFor(cont);
+  if (slotIdx >= 0 && slots.indexOf(id) !== slotIdx) {
+    const old = slots.indexOf(id);
+    if (old >= 0) slots[old] = null;          /* переехали из другого слота */
+    slots[slotIdx] = id;                       /* вытесненный уходит в рельс */
+    cfg.heroSlots = slots;
+    if (w) w.hero = true;                      /* legacy-флаг для старых версий */
     saveCfg(true);
     renderWidgets();
     syncWidgetSettingsOrder();
     return;
   }
+  if (slotIdx >= 0) {                          /* встали в свой же слот */
+    cfg.heroSlots = slots;
+    saveCfg(true);
+    renderWidgets();
+    return;
+  }
 
   const side = cont.id === "widget-rail-left" ? "left" : "right";
+  const hi = slots.indexOf(id);
+  if (hi >= 0) { slots[hi] = null; cfg.heroSlots = slots; }  /* вышли из центра */
   if (w) {
-    if (isHeroId) w.hero = false;            /* вышли из центра в рельс */
+    w.hero = false;
     if ((cfg.railLayout || "split") === "split") w.side = side;
   }
 
@@ -1497,19 +1652,6 @@ function dropWidgetCard(card, container) {
   saveCfg(true);
   renderWidgets();
   syncWidgetSettingsOrder();
-}
-
-/* Порядок карточек настроек → cfg.widgetOrder (та же очередь у рельсов) */
-function persistSettingsOrder(rerender) {
-  const list = document.querySelector(".widget-settings");
-  if (!list) return false;
-  const ids = Array.from(list.querySelectorAll(":scope > .wset"))
-    .map(c => c.dataset.widget).filter(Boolean);
-  if (!ids.length) return false;
-  cfg.widgetOrder = ids.concat(cfg.widgetOrder.filter(x => ids.indexOf(x) < 0));
-  saveCfg(true);
-  if (rerender) renderWidgets();
-  return true;
 }
 
 /* Переставляем карточки настроек по новому порядку (панель может быть открыта) */
@@ -1763,9 +1905,9 @@ function buildDrawer() {
 
   const widgetList = h("div", "widget-settings");
 
-  /* Порядок и сторона — drag & drop: карточку тянем за шапку (в списке —
-     порядок, в рельсах на странице — порядок и сторона). Для клавиатуры:
-     Alt+↑/↓ — порядок, Alt+←/→ — сторона. */
+  /* Порядок и сторона задаются перетаскиванием карточек на самой
+     странице (в рельсах и в центре), здесь — только настройки.
+     Клавиатура: Alt+←/→ — сторона. */
   /* Аккордеон: раскрыт может быть только один виджет за раз */
   const wsetSetters = [];
   orderedWidgets().forEach(def => {
@@ -1835,40 +1977,29 @@ function buildDrawer() {
     });
     syncOpen();
 
-    /* Перетаскивание карточки в списке настроек — меняет порядок */
-    if (typeof enableCardDnD === "function") {
-      enableCardDnD(card, head, {
-        containers: () => [widgetList],
-        onDrop: () => persistSettingsOrder(true),
-        onCancel: syncWidgetSettingsOrder,
-      });
-    }
+    /* Порядок в списке настроек не перетаскиваем — менять его здесь
+       неудобно и незачем; порядок рельсов и центра задаётся на странице */
 
-    /* Клавиатура вместо старых кнопок ↑/↓ и «Слева/Справа»:
-       Alt+↑/↓ — порядок, Alt+←/→ — сторона (часы/погоду — убрать из
-       центра в рельс) */
-    head.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
+    /* Клавиатура: Alt+←/→ — сторона в рельсе (часы/погоду и любые другие
+       виджеты из центра — убрать в рельс) */
+    head.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
     head.addEventListener("keydown", e => {
       if (e.target.closest(".switch")) return;
       if (!e.altKey) return;
-      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-        const dir = e.key === "ArrowUp" ? -1 : 1;
-        const sib = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
-        if (!sib || !sib.classList.contains("wset")) return;
-        e.preventDefault();
-        if (dir < 0) widgetList.insertBefore(card, sib);
-        else widgetList.insertBefore(sib, card);
-        persistSettingsOrder(true);
-        head.focus();
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         if ((cfg.railLayout || "split") !== "split") return;
         const side = e.key === "ArrowLeft" ? "left" : "right";
-        const isHeroId = def.id === "clock" || def.id === "weather";
-        const inHero = isHeroId && w.hero !== false;
+        const hs = Array.isArray(cfg.heroSlots) ? cfg.heroSlots : [];
+        const hi = hs.indexOf(def.id);
+        const inHero = hi >= 0;
         if (!inHero && w.side === side) return;
         e.preventDefault();
         w.side = side;
-        if (inHero) w.hero = false;
+        if (inHero) {
+          hs[hi] = null;
+          cfg.heroSlots = hs;
+          w.hero = false;
+        }
         saveCfg(true);
         renderWidgets();
       }
@@ -1950,7 +2081,18 @@ function openDrawer(scrollTo) {
       /* Разделы свёрнуты по умолчанию — раскрываем нужный перед прокруткой */
       const sec = card.closest(".sec");
       if (sec && sec.classList.contains("closed")) openSectionExclusive(sec);
+      /* Аккордеон: сама карточка виджета тоже свёрнута — раскрываем её,
+         иначе пользователь попадает на закрытый блок и не видит настройки */
+      if (!card.classList.contains("open")) {
+        const head = card.querySelector(".wset-head");
+        if (head) head.click();
+      }
       card.scrollIntoView({ behavior: "smooth", block: "center" });
+      /* Сразу ставим курсор в поле города, если оно есть */
+      setTimeout(() => {
+        const inp = card.querySelector(".city-ctl input, .wset-body input");
+        if (inp) inp.focus({ preventScroll: true });
+      }, 380);
     }, 220);
   }
 }
@@ -1965,11 +2107,12 @@ function closeDrawer() {
   scheduleSnap();
 }
 
-/* Ширина колонки меняется при открытии панели — пересобираем 3D-сцену
-   и выравниваем блоки по целым пикселям (анимация padding даёт дробь) */
+/* Ширина колонки меняется при открытии/закрытии панели (отступ
+   контента) — пересобираем сетку: пересчёт рядов плиток зависит от
+   ширины, иначе после открытия настройек ряды остаются под старую
+   ширину и «вылезают». Заодно выравниваем блоки по целым пикселям. */
 let _orbitFitTimer = null;
 function scheduleOrbit3dFit() {
-  if (!cfg || cfg.tileShape !== "orbit3d") return;
   clearTimeout(_orbitFitTimer);
   _orbitFitTimer = setTimeout(() => { try { renderSites(); } catch (e) {} }, 430);
 }

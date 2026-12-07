@@ -82,6 +82,7 @@ const STRINGS_EN = {
   "Своё изображение": "Custom image",
   "Изображение фона": "Background image",
   "Убрать": "Remove",
+  "Заменить": "Replace",
   "Выберите изображение": "Choose an image",
   "или перетащите файл сюда": "or drop a file here",
   "Нужен файл изображения": "An image file is required",

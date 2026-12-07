@@ -33,6 +33,9 @@ const DEFAULT_CFG = {
   railLayout: "split",
   /* Порядок виджетов в настройках и внутри рельсов */
   widgetOrder: ["clock", "calendar", "weather", "notes", "calc", "currency", "timer"],
+  /* Слоты центра (над поиском): до двух виджетов в порядке слотов.
+     Любой виджет можно поставить в центр перетаскиванием. */
+  heroSlots: ["clock", "weather"],
   uiSections: {},
   widgets: {
     clock:    { on: true, mode: "digital", h24: true, seconds: true, showDate: true },
@@ -129,6 +132,18 @@ async function loadCfg() {
     cfg.widgetOrder.splice(ci, 1);
     cfg.widgetOrder.splice(ti, 0, "currency");
   }
+
+  // Миграция: слоты центра. Раньше в центре жили только часы и погода
+  // (флаг w.hero) — переносим их в новый список слотов.
+  if (!stored || !Array.isArray(stored.heroSlots)) {
+    cfg.heroSlots = ["clock", "weather"].filter(id => {
+      const w = cfg.widgets && cfg.widgets[id];
+      return !!w && w.hero !== false;
+    });
+  }
+  cfg.heroSlots = (Array.isArray(cfg.heroSlots) ? cfg.heroSlots : [])
+    .slice(0, 2)
+    .filter((id, i, a) => id && wIds.includes(id) && a.indexOf(id) === i);
 
   // Миграция: таймер «минуты» → «секунды точно»
   const tw = stored && stored.widgets && stored.widgets.timer;

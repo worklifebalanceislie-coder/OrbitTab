@@ -159,6 +159,9 @@ function _dndAutoScroll(x, y) {
 function _dndMove(e) {
   const d = _dnd;
   if (!d || e.pointerId !== d.pid) return;
+  /* Последняя позиция указателя — dropWidgetCard выбирает по ней слот
+     центра, если карточку бросили в центр, а не в конкретный слот */
+  window.__dndLast = { x: e.clientX, y: e.clientY };
   if (!d.active) {
     if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
     _dndBegin(e.clientX, e.clientY);
@@ -203,9 +206,23 @@ function dndShowHero() {
   if (!hero) return;
   const s1 = document.getElementById("hero-clock");
   const s2 = document.getElementById("hero-weather");
+  const wasHidden = hero.classList.contains("hidden");
   if (s1) s1.classList.remove("hidden");
   if (s2) s2.classList.remove("hidden");
   dndShowZone(hero);
+  /* Центр пуст (display:none) — карман появляется фиксированным.
+     Ставим его туда, где центр стоял бы: над строкой поиска,
+     по её центру, а не на условные 96px от края окна. */
+  if (wasHidden && hero.classList.contains("dnd-zone")) {
+    const sf = document.getElementById("search-form");
+    if (sf) {
+      const r = sf.getBoundingClientRect();
+      if (r.width) {
+        hero.style.left = Math.round(r.left + r.width / 2) + "px";
+        hero.style.top = Math.max(84, Math.round(r.top - 140 - 16)) + "px";
+      }
+    }
+  }
 }
 
 function renderWidgets() {
@@ -216,7 +233,8 @@ function renderWidgets() {
   if (railL) railL.innerHTML = "";
   WIDGETS.forEach(def => { def._body = null; });
 
-  /* Часы и погода живут над поиском (hero), остальные — в рельсах */
+  /* Центр (над поиском): до двух любых виджетов из cfg.heroSlots,
+     остальные — в рельсах */
   const hero = document.getElementById("hero");
   const heroClock = document.getElementById("hero-clock");
   const heroWeather = document.getElementById("hero-weather");
@@ -226,7 +244,11 @@ function renderWidgets() {
   /* Следы «карманов» от незавершённого перетаскивания */
   railR.classList.remove("dnd-zone");
   if (railL) railL.classList.remove("dnd-zone");
-  if (hero) hero.classList.remove("dnd-zone");
+  if (hero) {
+    hero.classList.remove("dnd-zone");
+    hero.style.left = "";
+    hero.style.top = "";
+  }
 
   const split = (cfg.railLayout || "split") === "split";
 
@@ -246,25 +268,36 @@ function renderWidgets() {
       "</div>" +
       '<div class="w-body"></div>';
 
-    /* Перетаскивание: тянем карточку за шапку. Зоны сброса — левый и правый
-       рельсы, а у часов/погоды ещё и центр (туда возвращаются только они).
-       Порядок и сторона меняются прямо здесь (на клавиатуре то же из
-       настроек: Alt+↑/↓ и Alt+←/→). */
+    /* Перетаскивание: тянем карточку за шапку. Зоны сброса — левый и
+       правый рельс и оба слота центра: в центр можно поставить любой
+       виджет (размеры разные — слот растягивается под карточку).
+       Порядок и сторона меняются прямо здесь. */
     if (typeof enableCardDnD === "function") {
-      const isHeroCard = def.id === "clock" || def.id === "weather";
       enableCardDnD(card, card.querySelector(".widget-head"), {
         containers: () => {
-          const zones = [railR];
+          const zones = [];
+          /* Слоты центра — раньше самого центра, чтобы бросок был в
+             конкретный слот; центр — последний (карман на случай зазора
+             между слотами) */
+          if (hero) {
+            const s1 = document.getElementById("hero-clock");
+            const s2 = document.getElementById("hero-weather");
+            if (s1) zones.push(s1);
+            if (s2) zones.push(s2);
+          }
+          zones.push(railR);
           if (railL && split) zones.push(railL);
-          if (isHeroCard && hero) zones.push(hero);
+          if (hero) zones.push(hero);
           return zones.filter(Boolean);
         },
         onBegin: () => {
           if (split) { dndShowZone(railL); dndShowZone(railR); }
-          if (isHeroCard) dndShowHero();
+          dndShowHero();
         },
-        /* центр — приёмник без перестановки внутри него */
-        insertable: c => c !== hero,
+        /* Ни центр, ни слоты — приёмники без физической вставки во время
+           перетаскивания: занятый слот вытесняет своего жильца в рельс
+           при самом броске (см. dropWidgetCard) */
+        insertable: c => c !== hero && !c.classList.contains("hero-slot"),
         onDrop: (c, cont) => { if (typeof dropWidgetCard === "function") dropWidgetCard(c, cont); },
         onCancel: () => {
           renderWidgets();
@@ -273,12 +306,18 @@ function renderWidgets() {
       });
     }
 
-    let target;
-    const inHero = (def.id === "clock" || def.id === "weather") && w.hero !== false;
-    if (inHero) target = def.id === "clock" ? heroClock : heroWeather;
-    else if (!split) target = railR;
-    else if (w.side === "left" && railL) target = railL;
-    else target = railR;
+    let target = null;
+    const heroSlots = Array.isArray(cfg.heroSlots) ? cfg.heroSlots : [];
+    const slotIdx = heroSlots.indexOf(def.id);
+    const slotEls = [heroClock, heroWeather];
+    if (slotIdx >= 0 && slotIdx < slotEls.length && slotEls[slotIdx]) {
+      target = slotEls[slotIdx];
+    }
+    if (!target) {
+      if (!split) target = railR;
+      else if (w.side === "left" && railL) target = railL;
+      else target = railR;
+    }
     if (!target) return;
     target.appendChild(card);
 

@@ -93,6 +93,18 @@ function renderOrbit3D(grid, allElements) {
   if (fitK < 1) orbitConfigs.forEach(c => { c.radius = Math.round(c.radius * fitK); });
   const sizeK = Math.max(0.75, fitK);
 
+  /* Глубина передаётся transform: scale(), а не размером (width/height):
+     переписывание размера каждый кадр — это layout + полная перерастровка
+     сферы, и край круга «прыгает» целыми пикселями. Вместо этого планета
+     в layout имеет максимальный размер (на максимальной глубине scale=1
+     и содержимое совпадает с прежним), а на кадрах только масштабируется —
+     всегда вниз, поэтому растёр не размывается. Содержимое (иконки,
+     отступы) заложено сразу под этот максимум через --pk. */
+  const perspective = 1100;
+  const maxRadiusUsed = orbitConfigs.slice(0, lastRingIdx + 1)
+    .reduce((m, c) => Math.max(m, c.radius), 0);
+  const oPk = maxRadiusUsed > 0 ? perspective / (perspective - maxRadiusUsed) : 1;
+
   let cursor = 0;
   let orbitIdx = 0;
 
@@ -137,8 +149,13 @@ function renderOrbit3D(grid, allElements) {
       if (size % 2) size++;
 
       el.classList.add("orbit3d-planet", "sphere-3d");
-      el.style.width = size + "px";
-      el.style.height = size + "px";
+      /* layout — под максимальную глубину (дажная, чтобы translate(-50%)
+         давал целые пиксели), фактический масштаб задаёт transform */
+      let layoutSize = Math.ceil(size * oPk);
+      if (layoutSize % 2) layoutSize++;
+      el.style.width = layoutSize + "px";
+      el.style.height = layoutSize + "px";
+      el.style.setProperty("--pk", oPk.toFixed(4));
       el.style.left = "50%";
       el.style.top = "50%";
 
@@ -154,8 +171,7 @@ function renderOrbit3D(grid, allElements) {
         sinX,
         cosY,
         sinY,
-        baseSize: size,
-        lastSize: size
+        baseSize: size
       };
 
       // Останавливаем только орбиту этой планеты при наведении или нажатии
@@ -257,30 +273,23 @@ function renderOrbit3D(grid, allElements) {
   snapToInt(scene);
   snapSpaceCenter();
 
-  const perspective = 1100;
-
   // Анимационный цикл
   function animate() {
     activePlanets.forEach(p => {
-      /* Глубина передаётся размером, а не transform: scale() —
-         масштабирование растрирует содержимое в неполном разрешении
-         и размывает кнопки/текст. Позиции округляются до целых пикселей. */
+      /* Глубина — transform: scale() (см. расчёт oPk выше): без layout
+         и перерастровки на каждый кадр, без «прыжков» размера по целым
+         пикселям. Позиции тоже без округления — движение подпиксовое. */
       const isHovered = (hoveredPlanet === p);
       const depth = (draggedPlanet === p) ? 1.2 : (isHovered ? 1.22 : (p.depth || 1));
-      let size = Math.max(28, Math.round(p.baseSize * depth));
-      if (size % 2) size++;
-      if (size !== p.lastSize) {
-        p.el.style.width = size + "px";
-        p.el.style.height = size + "px";
-        p.lastSize = size;
-      }
+      const k = depth / oPk;
+      const curSize = p.baseSize * depth;
       /* Планета уменьшилась (уходит назад) — ужимаем иконку, чтобы
          она не вылезала за края плитки */
-      p.el.classList.toggle("p-sm", size < p.baseSize * 0.85);
+      p.el.classList.toggle("p-sm", curSize < p.baseSize * 0.85);
 
       if (draggedPlanet === p) {
         p.el.style.transform =
-          `translate(calc(-50% + ${Math.round(p.dragX || 0)}px), calc(-50% + ${Math.round(p.dragY || 0)}px))`;
+          `translate(calc(-50% + ${(p.dragX || 0).toFixed(1)}px), calc(-50% + ${(p.dragY || 0).toFixed(1)}px)) scale(${k.toFixed(4)})`;
         p.el.style.zIndex = "100";
         return;
       }
@@ -308,7 +317,7 @@ function renderOrbit3D(grid, allElements) {
       p.lastY = screenY;
 
       p.el.style.transform =
-        `translate(calc(-50% + ${Math.round(screenX)}px), calc(-50% + ${Math.round(screenY)}px))`;
+        `translate(calc(-50% + ${screenX.toFixed(1)}px), calc(-50% + ${screenY.toFixed(1)}px)) scale(${k.toFixed(4)})`;
 
       if (isHovered) {
         p.el.style.zIndex = "60";
@@ -319,7 +328,7 @@ function renderOrbit3D(grid, allElements) {
       /* Подсказка с названием — под плиткой, в координатах сцены */
       if (hintFor === p) {
         hint.style.left = Math.round(spaceCx + screenX) + "px";
-        hint.style.top = Math.round(spaceCy + screenY + size / 2 + 8) + "px";
+        hint.style.top = Math.round(spaceCy + screenY + curSize / 2 + 8) + "px";
       }
     });
 

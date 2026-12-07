@@ -626,11 +626,14 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .tile.ghost { visibility: hidden; pointer-events: none; }
 
 /* 4. Мыльные пузырьки — круглые переливающиеся плитки с лёгким покачиванием.
-   Анимация использует свойство `translate`, а не `transform`, поэтому
-   не конфликтует с подъёмом плитки при наведении (transform: …). */
+   Покачивание анимирует `transform` — единственный по-настоящему
+   композитный слой: контент перерисовывать не нужно, поэтому движение
+   не дёргается. Ховер-подъём для пузырьков идёт через `translate`
+   и `scale` — эти свойства складываются с transform и с анимацией
+   не конфликтуют. */
 @keyframes bubble-float {
-  0%, 100% { translate: 0 0; }
-  50% { translate: 0 -7px; }
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
 }
 
 .grid.shape-bubble { gap: calc(22px * var(--tile-scale)); }
@@ -648,9 +651,26 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
     inset 0 -12px 22px rgba(255, 255, 255, 0.14),
     0 12px 26px rgba(0, 0, 0, 0.32);
   animation: bubble-float 5.2s ease-in-out infinite;
+  /* Слой под покачивание выделяем заранее: без этого Firefox каждый кадр
+     заново растрирует круг и на границе слоя мигает шов (чёрная полоска) */
+  will-change: transform;
+  /* Подъём при наведении — через translate/scale (transform занят
+     покачиванием); transform здесь не нужен — его анимация игнорирует
+     переходы */
+  transition: translate 0.22s ease, scale 0.22s ease, box-shadow 0.22s ease, filter 0.22s ease;
 }
+.grid.shape-bubble .tile:hover {
+  translate: 0 -5px;
+  scale: 1.06;
+}
+/* Плейсхолдер перетаскивания: transform занят анимацией покачивания */
+.grid.shape-bubble .tile.live-placeholder { scale: 0.92; }
 
-/* Переливающаяся радужная плёнка */
+/* Переливающаяся радужная плёнка.
+   Без mix-blend-mode: экран — композитный слой с blend-режимом Firefox
+   рендерит отдельно от плитки и при анимации отстаёт/смещается, из-за чего
+   по границе пузырька пробегает чёрный шов. Полупрозрачный градиент поверх
+   даёт тот же перелив, но остаётся частью растра плитки. */
 .grid.shape-bubble .tile::after {
   content: "";
   position: absolute;
@@ -660,7 +680,6 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
     rgba(255, 80, 160, 0.20), rgba(255, 224, 100, 0.16),
     rgba(90, 230, 190, 0.18), rgba(110, 150, 255, 0.22),
     rgba(255, 80, 160, 0.20));
-  mix-blend-mode: screen;
   pointer-events: none;
 }
 
@@ -872,21 +891,23 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   position: absolute;
   top: 0;
   left: 0;
-  padding: 6px;
+  /* Все размеры содержимого — под масштаб планеты (--pk): сам элемент
+     заложен под максимальную глубину и уменьшается transform: scale() */
+  padding: calc(6px * var(--pk, 1));
   transition: box-shadow 0.2s ease;
 }
 
 /* Маленькая планета (уходит назад): иконка ужимается, чтобы не вылезать */
 .orbit3d-planet.p-sm img,
 .orbit3d-planet.p-sm .tile-letter {
-  width: calc(18px * var(--tile-scale));
-  height: calc(18px * var(--tile-scale));
-  font-size: calc(0.8rem * var(--tile-scale));
+  width: calc(18px * var(--tile-scale) * var(--pk, 1));
+  height: calc(18px * var(--tile-scale) * var(--pk, 1));
+  font-size: calc(0.8rem * var(--tile-scale) * var(--pk, 1));
   margin-bottom: 0;
 }
 
 /* У кнопки добавления нет действий сверху — верхний отступ не нужен */
-.orbit3d-planet.add-tile { padding-top: 6px; }
+.orbit3d-planet.add-tile { padding-top: calc(6px * var(--pk, 1)); }
 
 .orbit3d-planet:hover {
   box-shadow:
@@ -896,7 +917,7 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 }
 
 .orbit3d-planet img,
-.orbit3d-planet .tile-letter { width: calc(28px * var(--tile-scale)); height: calc(28px * var(--tile-scale)); margin-bottom: 4px; font-size: calc(0.95rem * var(--tile-scale)); }
+.orbit3d-planet .tile-letter { width: calc(28px * var(--tile-scale) * var(--pk, 1)); height: calc(28px * var(--tile-scale) * var(--pk, 1)); margin-bottom: calc(4px * var(--pk, 1)); font-size: calc(0.95rem * var(--tile-scale) * var(--pk, 1)); }
 /* Текст внутри планеты на глубине ломается (плитка мельчает, а шрифт
    остаётся) — убираем его и показываем подсказку под плиткой при наведении */
 .orbit3d-planet .tile-title,
@@ -921,7 +942,7 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
 .orbit-scene .tile.orbit-planet .tile-title { font-size: 0.7rem; max-width: 72%; }
 .orbit3d-planet .tile-actions,
 .orbit3d-center .tile-actions {
-  top: 4px;
+  top: calc(4px * var(--pk, 1));
   left: 0;
   right: 0;
   width: max-content;
@@ -929,9 +950,10 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   transform: none;
   /* Зазор чётный: ряд из двух кнопок 18px получается чётной ширины и
      центрируется на целых пикселях, а не на полупикселе (размытость) */
-  gap: 6px;
+  gap: calc(6px * var(--pk, 1));
 }
-.orbit3d-planet .tile-act { width: 18px; height: 18px; }
+.orbit3d-planet .tile-act { width: calc(18px * var(--pk, 1)); height: calc(18px * var(--pk, 1)); }
+.orbit3d-planet .add-plus svg { width: calc(26px * var(--pk, 1)); height: calc(26px * var(--pk, 1)); }
 
 /* ---------- Перетаскивание ---------- */
 .tile.live-dragging {
@@ -942,6 +964,9 @@ html[data-theme="light"] .tile { border-color: rgba(255, 255, 255, 0.4); }
   box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55) !important;
   transition: transform 0.12s ease-out !important;
   cursor: grabbing;
+  /* Клону нужен свой transform (позиция за курсором) — анимация
+     покачивания его перебивала бы (анимации сильнее inline-стилей) */
+  animation: none;
 }
 
 .tile.live-dragging.clone-square { border-radius: 20px !important; }
@@ -1063,11 +1088,13 @@ html[data-theme="light"] .widget { box-shadow: 0 10px 24px -12px rgba(30, 40, 80
 }
 
 /* --- Drag & drop карточек: шапка — «ручка» для перетаскивания --- */
-.widget-head,
-.wset-head {
+.widget-head {
   cursor: grab;
   touch-action: none;
 }
+/* Шапка карточки в настройках — просто раскрытие, не перетаскивание:
+   порядок виджетов меняется перетаскиванием на самой странице */
+.wset-head { cursor: pointer; }
 
 body.dnd-active,
 body.dnd-active * { cursor: grabbing !important; }
@@ -1120,7 +1147,17 @@ body.dnd-active { user-select: none; -moz-user-select: none; }
   right: auto;
   width: min(560px, 60vw);
   height: 140px;
-  transform: translateX(-50%);
+  /* Отдельное свойство `translate`, а не transform: snapToInt пишет
+     inline-transform в .hero и затирал бы центрирование translateX(-50%)
+     — карман «улетал» вправо на половину своей ширины */
+  translate: -50% 0;
+}
+/* Внутри кармана пунктир рисует сам карман — свой пунктир слота
+   давал двойную границу */
+body.dnd-active .hero.dnd-zone .hero-slot {
+  border: none;
+  background: transparent;
+  min-height: 0;
 }
 
 .w-body { padding: 0 14px 14px; }
@@ -1981,6 +2018,7 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
 
 .filepreview {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 9px;
@@ -1998,7 +2036,7 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   flex-shrink: 0;
 }
 
-.fp-info { flex: 1; min-width: 0; }
+.fp-info { flex: 1; min-width: 0; overflow: hidden; }
 .fp-name {
   font-size: 0.84rem;
   font-weight: 600;
@@ -2006,7 +2044,37 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fp-hint { font-size: 0.72rem; color: var(--text-faint); margin-top: 3px; }
+.fp-hint {
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Кнопки — всегда отдельной строкой под миниатюрой: в одну строку
+   они сжимали имя файла до узкой щели, из которой текст торчал
+   двумя белыми полосами (и всё ещё выделялся) */
+.fp-actions { display: flex; gap: 6px; flex: 1 1 100%; }
+.fp-actions .btn { flex: 1; }
+.filepreview.drag {
+  border-color: rgba(var(--accent-rgb), 0.8);
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+/* Перетаскивание виджета в центр: слоты разного размера складывают
+   карточки столбиком, пустой слот подсвечивается пунктиром */
+body.dnd-active .hero-slot {
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+body.dnd-active .hero-slot:empty {
+  border: 2px dashed rgba(var(--accent-rgb), 0.55);
+  border-radius: var(--radius);
+  background: rgba(var(--accent-rgb), 0.06);
+  min-height: 72px;
+}
 
 /* --- Кнопки --- */
 .btn {
@@ -2103,7 +2171,7 @@ html[data-theme="light"] .drawer { background: rgba(255, 255, 255, 0.92); }
   align-items: center;
   gap: 9px;
   padding: 11px 13px;
-  cursor: grab;
+  cursor: pointer;
   user-select: none;
   -moz-user-select: none;
   transition: background 0.16s ease;
@@ -2316,6 +2384,18 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
   .rail .widget { flex: 1 1 260px; max-width: 380px; }
 }
 
+/* Соты на узких окнах: ряды и так пересчитываются по фактической
+   ширине (см. renderSites), но и сами соты уменьшаем — 122px-вые
+   соты на телефоне съедают всю ширину и не помещаются по три */
+@media (max-width: 900px) {
+  .grid.shape-hex .tile {
+    width: calc(108px * var(--tile-scale));
+    height: calc(122px * var(--tile-scale));
+    padding: calc(18px * var(--tile-scale)) calc(11px * var(--tile-scale));
+  }
+  .grid.shape-hex .grid-row + .grid-row { margin-top: calc(-24px * var(--tile-scale)); }
+}
+
 @media (max-width: 640px) {
   .topbar { padding: 12px 14px; }
   .layout { padding: 4px 14px 36px; gap: 22px; }
@@ -2328,10 +2408,27 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
   .grid.shape-bubble { gap: calc(16px * var(--tile-scale)); }
   .grid.shape-bubble .grid-row { gap: calc(16px * var(--tile-scale)); }
   .grid.shape-bubble .tile { width: calc(96px * var(--tile-scale)); height: calc(96px * var(--tile-scale)); }
+  /* Соты: ещё меньше — ряд из 92px-вых сот помещается и на 375px */
+  .grid.shape-hex .tile {
+    width: calc(92px * var(--tile-scale));
+    height: calc(104px * var(--tile-scale));
+    padding: calc(14px * var(--tile-scale)) calc(9px * var(--tile-scale));
+  }
+  .grid.shape-hex .grid-row + .grid-row { margin-top: calc(-20px * var(--tile-scale)); }
+  .grid.shape-hex .tile img,
+  .grid.shape-hex .tile-letter { width: 30px; height: 30px; }
+  .grid.shape-hex .tile-letter { font-size: 1rem; margin-bottom: 6px; }
   .tile img, .tile-letter { width: 34px; height: 34px; }
   .tile-title { font-size: 0.76rem; }
   .cw-time { font-size: 2.3rem; }
   .rail .widget { flex: 1 1 100%; max-width: none; }
+}
+
+/* Ещё уже: два слота по 240px + зазор не влезают в ряд (нужно 496px),
+   и документ уезжает вбок — складываем часы и погоду друг под другом */
+@media (max-width: 544px) {
+  .hero { flex-direction: column; }
+  .hero-slot { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

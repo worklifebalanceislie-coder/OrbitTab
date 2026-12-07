@@ -976,7 +976,10 @@ function renderSites() {
     rowIndex++;
   }
 
-  snapPageLayout();
+  // В самом конце функции renderSites() замените snapPageLayout(); на:
+  if (currentShape !== "bubble") {
+    snapPageLayout();
+  }
 }
 
 let _resizeTimer = null;

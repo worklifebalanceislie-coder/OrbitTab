@@ -202,10 +202,20 @@ function snapToInt(el) {
    плиток и рельсов. */
 const PAGE_SNAP_SELECTORS = ["#bookmarks-grid", ".hero", "#search-form", "#widget-rail", "#widget-rail-left"];
 function snapPageLayout() {
+  const isBubble = typeof currentShape !== "undefined" && currentShape === "bubble";
+
   PAGE_SNAP_SELECTORS.forEach(sel => {
     const el = document.querySelector(sel);
-    if (el) snapToInt(el);
+    if (!el) return;
+    if (isBubble) {
+      el.style.transform = ""; // Снимаем родительский transform, чтобы не ломать сглаживание в Firefox
+    } else {
+      snapToInt(el);
+    }
   });
+
+  if (isBubble) return;
+
   /* Сцены выравниваем после блоков страницы — их отсчёт зависит от них */
   const grid = document.getElementById("bookmarks-grid");
   if (grid) {

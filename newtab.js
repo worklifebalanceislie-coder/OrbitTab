@@ -11,22 +11,9 @@ const currentEngineIcon = document.getElementById("current-engine-icon");
 const currentEngineLetter = document.getElementById("current-engine-letter");
 const engineDropdown = document.getElementById("engine-dropdown");
 const searchInput = document.getElementById("search-input");
+const suggestMenu = document.getElementById("suggest-menu");
 
 let currentEngineName = "Google";
-
-const ENGINE_FALLBACK = [
-  { match: "yandex", domain: "yandex.ru" },
-  { match: "duck", domain: "duckduckgo.com" },
-  { match: "bing", domain: "bing.com" },
-  { match: "google", domain: "google.com" },
-  { match: "wiki", domain: "wikipedia.org" },
-  { match: "github", domain: "github.com" },
-  { match: "brave", domain: "brave.com" },
-  { match: "ecosia", domain: "ecosia.org" },
-  { match: "startpage", domain: "startpage.com" },
-  { match: "qwant", domain: "qwant.com" },
-  { match: "mail", domain: "mail.ru" },
-];
 
 const ENGINE_SEARCH_URL = [
   { match: "yandex", url: "https://yandex.com/search/?text=" },
@@ -42,25 +29,28 @@ const ENGINE_SEARCH_URL = [
   { match: "mail", url: "https://go.mail.ru/search?q=" },
 ];
 
+/* Эндпоинты автодополнения для подсказок. Введённый префикс уходит
+   выбранному поисковику — передача объявлена в манифесте
+   (optional: searchTerms) и включается согласием Firefox (настройки →
+   Внешний вид → «Подсказки поиска»). У поисковиков без публичного
+   эндпоинта подсказки просто не показываются. */
+const ENGINE_SUGGEST = [
+  { match: "google", url: "https://suggestqueries.google.com/complete/search?client=firefox&hl={lang}&q=", type: "pair" },
+  { match: "duck", url: "https://duckduckgo.com/ac/?q=", type: "ddg" },
+  { match: "yandex", url: "https://suggest.yandex.ru/suggest-ff.cgi?part=", type: "pair" },
+  { match: "wiki", url: "https://{wiki}.wikipedia.org/w/api.php?action=opensearch&limit=8&format=json&search=", type: "pair" },
+  { match: "bing", url: "https://api.bing.com/osjson.aspx?query=", type: "pair" },
+];
+
 function matchEngine(list, name) {
   const lower = String(name || "").toLowerCase();
   return list.find(e => lower.includes(e.match)) || null;
 }
 
-function engineIconUrls(name) {
-  const hit = matchEngine(ENGINE_FALLBACK, name);
-  if (!hit) return [];
-  const enc = encodeURIComponent(hit.domain);
-  return [
-    "https://www.google.com/s2/favicons?domain=" + enc + "&sz=64",
-    "https://icons.duckduckgo.com/ip3/" + hit.domain + ".ico",
-    "https://icons.duckduckgo.com/ip3/" + hit.domain,
-  ];
-}
-
-function getFallbackIcon(name) {
-  return engineIconUrls(name)[0] || "";
-}
+/* Иконки поисковиков — только локальные: Firefox отдаёт favIconUrl
+   (data:URL) из browser.search. Сторонние сервисы фавиконок не
+   используем — не нужно передавать список поисковиков третьим лицам
+   (правила AMO о передаче данных). */
 
 function engineLetter(name) {
   return (String(name || "?").trim()[0] || "?").toUpperCase();
@@ -95,7 +85,7 @@ function makeEngineIcon(eng) {
   const letter = h("span", "engine-letter", engineLetter(eng.name));
   letter.hidden = true;
 
-  const list = (eng.favIconUrl ? [eng.favIconUrl] : []).concat(engineIconUrls(eng.name))
+  const list = (eng.favIconUrl ? [eng.favIconUrl] : [])
     .filter((v, i, a) => v && a.indexOf(v) === i);
   let i = 0;
 
@@ -124,12 +114,10 @@ function makeEngineIcon(eng) {
 function selectEngine(engineObj) {
   if (!engineObj) return;
   currentEngineName = engineObj.name;
-  setEngineIcon(
-    (engineObj.favIconUrl ? [engineObj.favIconUrl] : []).concat(engineIconUrls(engineObj.name)),
-    engineObj.name
-  );
+  setEngineIcon(engineObj.favIconUrl ? [engineObj.favIconUrl] : [], engineObj.name);
   engineBtn.title = tr("Поисковик: {0}", engineObj.name);
   searchInput.placeholder = tr("Поиск в {0}…", engineObj.name);
+  try { hideSuggest(); } catch (e) {}   /* у другого поисковика свой эндпоинт */
   engineDropdown.querySelectorAll(".engine-item").forEach(item => {
     item.classList.toggle("active", item.dataset.name === engineObj.name);
   });
@@ -149,9 +137,9 @@ async function initSearchEngines() {
 
   if (!engines || engines.length === 0) {
     engines = [
-      { name: "Google", isDefault: true, favIconUrl: getFallbackIcon("Google") },
-      { name: "DuckDuckGo", isDefault: false, favIconUrl: getFallbackIcon("DuckDuckGo") },
-      { name: "Yandex", isDefault: false, favIconUrl: getFallbackIcon("Yandex") },
+      { name: "Google", isDefault: true, favIconUrl: "" },
+      { name: "DuckDuckGo", isDefault: false, favIconUrl: "" },
+      { name: "Yandex", isDefault: false, favIconUrl: "" },
     ];
   }
 
@@ -202,6 +190,7 @@ document.addEventListener("click", e => {
 
 document.getElementById("search-form").addEventListener("submit", function (e) {
   e.preventDefault();
+  hideSuggest();
   const query = searchInput.value.trim();
   if (!query) return;
 
@@ -218,6 +207,127 @@ function fallbackSearchUrl(query) {
   const base = hit ? hit.url : "https://duckduckgo.com/?q=";
   /* {wiki} — википедия на текущем языке интерфейса */
   return base.replace("{wiki}", wikipediaLang()) + encodeURIComponent(query);
+}
+
+/* ============================================================
+   ПОДСКАЗКИ ПОИСКА
+   Работают только при cfg.searchSuggest (настройки → Внешний вид →
+   «Подсказки поиска»; при включении Firefox запрашивает согласие
+   searchTerms). Настройку «показывать подсказки» самого Firefox
+   расширениям не отдают (API нет), поэтому переключатель свой.
+   ============================================================ */
+let _suggestTimer = null;
+let _suggestSeq = 0;
+let _suggestItems = [];
+let _suggestActive = -1;
+
+const SUGGEST_ICON =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+  '<circle cx="11" cy="11" r="6.6"/><path d="M16 16l4.7 4.7"/></svg>';
+
+function hideSuggest() {
+  clearTimeout(_suggestTimer);
+  if (!suggestMenu) return;
+  suggestMenu.classList.add("hidden");
+  suggestMenu.innerHTML = "";
+  _suggestItems = [];
+  _suggestActive = -1;
+}
+
+function suggestEndpoint(query) {
+  const hit = matchEngine(ENGINE_SUGGEST, currentEngineName);
+  if (!hit) return null;
+  const url = hit.url
+    .replace("{wiki}", wikipediaLang())
+    .replace("{lang}", (cfg && cfg.lang) || "en");
+  return { url: url + encodeURIComponent(query), type: hit.type };
+}
+
+async function fetchSuggestions(q) {
+  const ep = suggestEndpoint(q);
+  if (!ep || !_dcGranted.searchTerms) return null;
+  try {
+    const res = await fetch(ep.url);
+    if (!res.ok) return null;
+    const j = await res.json();
+    let list = [];
+    if (ep.type === "ddg") {
+      list = Array.isArray(j) ? j.map(x => x && x.phrase).filter(Boolean) : [];
+    } else if (Array.isArray(j) && Array.isArray(j[1])) {
+      list = j[1].filter(x => typeof x === "string");
+    }
+    return list.slice(0, 8);
+  } catch (e) {
+    return null;   /* CORS или сеть — подсказок нет, молча */
+  }
+}
+
+function renderSuggest(items) {
+  if (!items || !items.length) { hideSuggest(); return; }
+  suggestMenu.innerHTML = "";
+  _suggestItems = items;
+  _suggestActive = -1;
+  items.forEach(text => {
+    const b = h("button", "suggest-item", SUGGEST_ICON);
+    b.type = "button";
+    b.setAttribute("role", "option");
+    const label = h("span", "suggest-text");
+    label.textContent = text;   /* внешний текст — только через textContent */
+    b.appendChild(label);
+    /* mousedown не даёт инпуту потерять фокус до клика */
+    b.addEventListener("mousedown", e => e.preventDefault());
+    b.addEventListener("click", () => {
+      searchInput.value = text;
+      hideSuggest();
+      document.getElementById("search-form").requestSubmit();
+    });
+    suggestMenu.appendChild(b);
+  });
+  suggestMenu.classList.remove("hidden");
+}
+
+searchInput.addEventListener("input", () => {
+  clearTimeout(_suggestTimer);
+  const q = searchInput.value.trim();
+  if (!cfg.searchSuggest || q.length < 2) { hideSuggest(); return; }
+  _suggestTimer = setTimeout(async () => {
+    const seq = ++_suggestSeq;
+    const items = await fetchSuggestions(q);
+    if (seq !== _suggestSeq) return;                  /* устаревший ответ */
+    if (document.activeElement !== searchInput) { hideSuggest(); return; }
+    renderSuggest(items);
+  }, 160);
+});
+
+searchInput.addEventListener("keydown", e => {
+  if (suggestMenu.classList.contains("hidden")) return;
+  const n = _suggestItems.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    _suggestActive += e.key === "ArrowDown" ? 1 : -1;
+    if (_suggestActive >= n) _suggestActive = 0;
+    if (_suggestActive < 0) _suggestActive = n - 1;
+    Array.from(suggestMenu.children).forEach((el, i) =>
+      el.classList.toggle("active", i === _suggestActive));
+    const act = suggestMenu.children[_suggestActive];
+    if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && _suggestActive >= 0) {
+    e.preventDefault();
+    searchInput.value = _suggestItems[_suggestActive];
+    hideSuggest();
+    document.getElementById("search-form").requestSubmit();
+  } else if (e.key === "Escape") {
+    hideSuggest();
+  }
+});
+
+searchInput.addEventListener("blur", () => { setTimeout(hideSuggest, 120); });
+
+/* Строка поиска включается/выключается в настройках */
+function applySearchVisibility() {
+  const form = document.getElementById("search-form");
+  if (form) form.classList.toggle("hidden", cfg.showSearch === false);
 }
 
 /* ============================================================
@@ -715,11 +825,12 @@ function createSiteTile(site, index) {
   }
 
   /* --- ЛОГОТИП С КЭШИРОВАНИЕМ И ЗАПАСНЫМИ ИСТОЧНИКАМИ --- */
-  let origin = "", domain = "", rootDomain = "";
+  let origin = "", domain = "", rootDomain = "", proto = "";
   try {
     const urlObj = new URL(site.url);
     origin = urlObj.origin;
     domain = urlObj.hostname;
+    proto = urlObj.protocol;
     const parts = domain.split(".");
     rootDomain = parts.length > 2 ? parts.slice(-2).join(".") : domain;
   } catch (e) {
@@ -727,19 +838,26 @@ function createSiteTile(site, index) {
     rootDomain = site.url;
   }
 
-  const iconSources = [
-    origin + "/favicon.ico",
-    "https://icons.duckduckgo.com/ip3/" + domain + ".ico",
-    "https://icons.duckduckgo.com/ip3/" + rootDomain + ".ico",
-    "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(rootDomain) + "&sz=64",
-  ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+  /* Иконка — только с самого сайта (или его корневого домена):
+     сторонние сервисы фавиконок (Google, DuckDuckGo) не используем,
+     иначе список ваших сайтов уходил бы третьим лицам — по правилам AMO
+     каждая передача данных должна быть объявлена и согласована.
+     Файла нет — рисуем букву (см. addLetter). */
+  const iconSources = [];
+  if (origin && (proto === "http:" || proto === "https:")) {
+    iconSources.push(origin + "/favicon.ico");
+    if (rootDomain && rootDomain !== domain) {
+      iconSources.push(proto + "//" + rootDomain + "/favicon.ico");
+    }
+  }
 
   function addLetter() {
     const letterBox = h("div", "tile-letter", (site.title || domain || "?").charAt(0));
     a.appendChild(letterBox);
   }
 
-  if (iconCache[site.url] === "LETTER") {
+  if (iconCache[site.url] === "LETTER" || !iconSources.length) {
+    if (!iconSources.length) iconCache[site.url] = "LETTER";
     addLetter();
   } else {
     let attempt = 0;
@@ -1081,6 +1199,9 @@ function applyTileScale(v) {
    11. ЭЛЕМЕНТЫ УПРАВЛЕНИЯ В НАСТРОЙКАХ
    ============================================================ */
 const drawerRefs = {};
+/* Открытое меню выбора языка — закрывается при пересборке панели
+   (смена языка перестраивает весь drawer) */
+let _langMenuClose = null;
 
 function sectionTitle(text) { return h("div", "sec-title", text); }
 
@@ -1412,11 +1533,17 @@ function buildCityControl() {
   const results = h("div", "city-results");
   const cityNow = w.city || (w.lat != null ? tr("Ваше местоположение") : "");
   const status = h("div", "field-hint",
-    cityNow ? tr("Сейчас: <b>{0}</b>", cityNow) : tr("Введите название и выберите из списка"));
+    cityNow ? tr("Сейчас: <b>{0}</b>", esc(cityNow)) : tr("Введите название и выберите из списка"));
 
   async function search() {
     const q = input.value.trim();
     if (q.length < 2) return;
+    /* Поиск города отправляет запрос в Open-Meteo — согласие запрашиваем
+       здесь, из обработчика клика (жест пользователя) */
+    if (!(await ensureDataConsent("locationInfo"))) {
+      status.textContent = tr("Нет разрешения на передачу местоположения");
+      return;
+    }
     const reqId = (search.reqId = (search.reqId || 0) + 1);
     btn.disabled = true;
     btn.textContent = "…";
@@ -1440,7 +1567,7 @@ function buildCityControl() {
         if (seen.has(key)) continue;
         seen.add(key);
         shown++;
-        const b = h("button", "city-item", label);
+        const b = h("button", "city-item", esc(label));
         b.type = "button";
         b.addEventListener("click", () => {
           w.city = item.name;
@@ -1450,7 +1577,7 @@ function buildCityControl() {
           w.fetchedAt = 0;
           saveCfg(true);
           results.innerHTML = "";
-          status.innerHTML = tr("Сохранено: <b>{0}</b>", label);
+          status.innerHTML = tr("Сохранено: <b>{0}</b>", esc(label));
           fetchWeather().then(() => rerenderWidget("weather"));
         });
         results.appendChild(b);
@@ -1615,8 +1742,26 @@ function dropWidgetCard(card, container) {
   const slotIdx = heroSlotIndexFor(cont);
   if (slotIdx >= 0 && slots.indexOf(id) !== slotIdx) {
     const old = slots.indexOf(id);
-    if (old >= 0) slots[old] = null;          /* переехали из другого слота */
-    slots[slotIdx] = id;                       /* вытесненный уходит в рельс */
+    const occupant = slots[slotIdx];
+    if (old >= 0) {
+      /* Оба виджета в центре — меняются слотами: вытесненный занимает
+         освободившийся слот, а не улетает в рельс */
+      slots[old] = occupant || null;
+    } else if (occupant) {
+      /* Пришли из рельса — вытесненный встаёт на место перетащённого
+         в том же рельсе (та же сторона и позиция в порядке), а не
+         уезжает на противоположную сторону */
+      const fromSide = widgetRailSide(id);
+      const ow = cfg.widgets[occupant];
+      if (ow) {
+        ow.hero = false;
+        if ((cfg.railLayout || "split") === "split") ow.side = fromSide;
+      }
+      const order = cfg.widgetOrder;
+      const ia = order.indexOf(id), ib = order.indexOf(occupant);
+      if (ia >= 0 && ib >= 0) { order[ia] = occupant; order[ib] = id; }
+    }
+    slots[slotIdx] = id;
     cfg.heroSlots = slots;
     if (w) w.hero = true;                      /* legacy-флаг для старых версий */
     saveCfg(true);
@@ -1830,6 +1975,7 @@ function onWidgetSetting(id, key, value) {
 function buildDrawer() {
   const body = document.getElementById("drawer-body");
   if (!body || !cfg) return;
+  if (_langMenuClose) { try { _langMenuClose(); } catch (e) {} }
   body.innerHTML = "";
   for (const k of Object.keys(drawerRefs)) delete drawerRefs[k];
 
@@ -1842,6 +1988,36 @@ function buildDrawer() {
     v => { cfg.theme = v; saveCfg(true); applyTheme(); }
   ), "Влияет на панели, виджеты и эту панель настроек"));
 
+  sLook.body.appendChild(field("Строка поиска", drawerRefs.showSearch =
+    toggleSwitch(cfg.showSearch !== false, on => {
+      cfg.showSearch = on;
+      saveCfg(true);
+      applySearchVisibility();
+    }), "Скрыть, если страница нужна только для плиток"));
+
+  /* Подсказки: при включении Firefox запрашивает разрешение на передачу
+     поисковых запросов (searchTerms). ensureDataConsent() вызывается
+     синхронно из клика — иначе Firefox не показывает диалог */
+  const suggestTgl = toggleSwitch(!!cfg.searchSuggest, on => {
+    if (on) {
+      ensureDataConsent("searchTerms").then(ok => {
+        if (ok) {
+          cfg.searchSuggest = true;
+          saveCfg(true);
+        } else {
+          suggestTgl.setValue(false);
+          toast(tr("Нет разрешения на передачу поисковых запросов"));
+        }
+      });
+      return;
+    }
+    cfg.searchSuggest = false;
+    saveCfg(true);
+    hideSuggest();
+  });
+  sLook.body.appendChild(field("Подсказки поиска", suggestTgl,
+    "Автодополнение: введённый запрос отправляется выбранному поисковику"));
+
   const accentField = h("div", "field");
   accentField.appendChild(h("div", "field-label", tr("Акцентный цвет")));
   const accentSw = swatches(ACCENT_PRESETS, cfg.accent, v => setAccent(v), 5);
@@ -1850,21 +2026,6 @@ function buildDrawer() {
   drawerRefs.accentSw = accentSw;
   drawerRefs.accentWell = accentWell;
   sLook.body.appendChild(accentField);
-
-  /* Язык интерфейса. Опции строятся из реестра LANGS (i18n.js),
-     новый язык появляется здесь сам. Словарь применяется сразу —
-     перерисовываем всё, что строится скриптов. */
-  sLook.body.appendChild(field("Язык", segment(
-    langOptions().map(o => ({ v: o.code, t: o.name })),
-    cfg.lang || BASE_LANG,
-    v => {
-      if (v === (cfg.lang || BASE_LANG)) return;
-      cfg.lang = v;
-      saveCfg(true);
-      setLang(v);
-      applyLangEverywhere();
-    }
-  ), "Интерфейс и форматы дат"));
 
   function setAccent(v) {
     const n = normHex(v);
@@ -1933,7 +2094,14 @@ function buildDrawer() {
     const setOpen = v => { open = v; syncOpen(); };
     wsetSetters.push(setOpen);
 
-    const tgl = toggleSwitch(!!w.on, on => {
+    const tgl = toggleSwitch(!!w.on, async on => {
+      /* Погода отправляет координаты в Open-Meteo — отдельное согласие
+         (optional-тип в манифесте); без него виджет не включается */
+      if (on && def.id === "weather" && !(await ensureDataConsent("locationInfo"))) {
+        tgl.setValue(false);
+        toast(tr("Нет разрешения на передачу местоположения"));
+        return;
+      }
       w.on = on;
       saveCfg(true);
       renderWidgets();
@@ -2012,6 +2180,161 @@ function buildDrawer() {
     widgetList.appendChild(card);
   });
   sW.body.appendChild(widgetList);
+
+  /* --- Язык --- */
+  /* Отдельная секция в самом низу: выпадающий список в стиле конвертера
+     валют — свой, а не нативный select (нативный popup на тёмной теме
+     выглядит белым инородным окном). Опции — самоназвания языков (nativeName
+     из LANGS, без перевода); список растёт вверх/вниз по мере добавления
+     языков, пилюлями-сегментом на 10+ языков это было бы нечитаемо. */
+  const sLang = sectionBlock("lang", "Язык");
+  body.appendChild(sLang.sec);
+
+  const langBtn = h("button", "cur-sel lang-sel");
+  langBtn.type = "button";
+  langBtn.setAttribute("aria-haspopup", "listbox");
+  langBtn.setAttribute("aria-expanded", "false");
+  const langVal = h("span", "cur-sel-val");
+  const langCaret = h("span", "cur-sel-caret");
+  langCaret.innerHTML = icon("chevron", 14);
+  langBtn.append(langVal, langCaret);
+
+  const syncLangBtn = () => {
+    const cur = langOptions().find(o => o.code === (cfg.lang || BASE_LANG));
+    langVal.textContent = cur ? cur.name : (cfg.lang || BASE_LANG);
+  };
+  syncLangBtn();
+
+  let langMenuEl = null;
+  const closeLangMenu = () => {
+    if (!langMenuEl) return;
+    langMenuEl.remove();
+    langMenuEl = null;
+    langBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onLangDocDown, true);
+    window.removeEventListener("resize", closeLangMenu);
+    window.removeEventListener("scroll", onLangScroll, true);
+    if (_langMenuClose === closeLangMenu) _langMenuClose = null;
+  };
+  const onLangDocDown = e => {
+    if (langMenuEl && !langMenuEl.contains(e.target) &&
+        !(e.target.closest && e.target.closest(".lang-sel"))) closeLangMenu();
+  };
+  const onLangScroll = e => {
+    if (langMenuEl && !langMenuEl.contains(e.target)) closeLangMenu();
+  };
+
+  const applyLang = code => {
+    closeLangMenu();
+    if (code === (cfg.lang || BASE_LANG)) return;
+    cfg.lang = code;
+    saveCfg(true);
+    setLang(code);
+    applyLangEverywhere();   /* пересборка панели закроет меню — уже закрыто */
+  };
+
+  const openLangMenu = () => {
+    closeLangMenu();
+    const opts = langOptions();
+    const cur = cfg.lang || BASE_LANG;
+    langBtn.setAttribute("aria-expanded", "true");
+    _langMenuClose = closeLangMenu;
+
+    const menu = h("div", "cur-menu lang-menu");
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", tr("Язык интерфейса"));
+    menu.tabIndex = -1;   /* фокус для клавиатуры, когда поиска нет */
+
+    /* Поиск — только при большом списке языков, на двух пунктах он мешает */
+    let find = null;
+    if (opts.length > 6) {
+      find = h("input", "input cur-menu-find");
+      find.type = "text";
+      find.placeholder = tr("Поиск языка…");
+      find.setAttribute("aria-label", tr("Поиск языка"));
+      find.autocomplete = "off";
+      menu.appendChild(find);
+    }
+
+    const list = h("div", "cur-menu-list");
+    menu.appendChild(list);
+    document.body.appendChild(menu);
+    langMenuEl = menu;
+
+    let items = [];
+    let active = -1;
+    const markActive = () => {
+      items.forEach((it, i) => it.classList.toggle("active", i === active));
+      if (items[active]) items[active].scrollIntoView({ block: "nearest" });
+    };
+
+    const build = () => {
+      const q = find ? find.value.trim().toLowerCase() : "";
+      list.innerHTML = "";
+      items = [];
+      opts.forEach(o => {
+        if (q && o.code.toLowerCase().indexOf(q) < 0 && o.name.toLowerCase().indexOf(q) < 0) return;
+        const it = h("button", "cur-opt" + (o.code === cur ? " sel" : ""));
+        it.type = "button";
+        it.setAttribute("role", "option");
+        it.setAttribute("aria-selected", o.code === cur ? "true" : "false");
+        const nameEl = h("span", "cur-opt-code", o.name);
+        const codeEl = h("span", "cur-opt-name", o.code.toUpperCase());
+        it.append(nameEl, codeEl);
+        it.addEventListener("click", () => applyLang(o.code));
+        list.appendChild(it);
+        items.push(it);
+      });
+      if (!items.length) {
+        list.appendChild(h("div", "cur-menu-empty", tr("Ничего не найдено")));
+        active = -1;
+      } else {
+        active = items.findIndex(it => it.classList.contains("sel"));
+        if (active < 0) active = 0;
+      }
+      markActive();
+    };
+
+    build();
+    if (find) find.addEventListener("input", build);
+
+    menu.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); closeLangMenu(); langBtn.focus(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!items.length) return;
+        active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        markActive();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (items[active]) items[active].click();
+      } else if (e.key === "Tab") closeLangMenu();
+    });
+
+    /* Позиция: под кнопкой, а если внизу не влезает — над ней;
+       ширина — по кнопке */
+    const r = langBtn.getBoundingClientRect();
+    menu.style.left = Math.round(r.left) + "px";
+    menu.style.width = Math.round(r.width) + "px";
+    const mh = menu.offsetHeight;
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 6) {
+      top = r.top - 6 - mh;
+      if (top < 6) top = Math.max(6, window.innerHeight - mh - 6);
+    }
+    menu.style.top = Math.round(top) + "px";
+
+    document.addEventListener("pointerdown", onLangDocDown, true);
+    window.addEventListener("resize", closeLangMenu);
+    window.addEventListener("scroll", onLangScroll, true);
+    if (find) find.focus(); else menu.focus();
+  };
+
+  langBtn.addEventListener("click", () => {
+    if (langMenuEl) closeLangMenu(); else openLangMenu();
+  });
+
+  sLang.body.appendChild(field("Язык интерфейса", langBtn, "Интерфейс и форматы дат"));
 
   /* --- О проекте --- */
   const sAbout = sectionBlock("about", "О проекте");
@@ -2126,9 +2449,14 @@ function scheduleSnap() {
   _snapTimer = setTimeout(() => { try { snapPageLayout(); } catch (e) {} }, 430);
 }
 
-function runAction(act) {
+async function runAction(act) {
   if (act === "weather-geo") {
     if (!navigator.geolocation) { toast(tr("Геолокация не поддерживается")); return; }
+    /* Координаты уйдут в Open-Meteo — согласие запрашиваем до геолокации */
+    if (!(await ensureDataConsent("locationInfo"))) {
+      toast(tr("Нет разрешения на передачу местоположения"));
+      return;
+    }
     toast(tr("Запрашиваем местоположение…"));
     navigator.geolocation.getCurrentPosition(pos => {
       const w = cfg.widgets.weather;
@@ -2214,6 +2542,13 @@ function bindShell() {
   } catch (e) {
     cfg = cloneDefaults();
   }
+
+  /* Язык интерфейса — из конфига, до первой отрисовки (дефолт — английский) */
+  try { setLang((cfg && cfg.lang) || BASE_LANG); } catch (e) {}
+  /* Согласия Firefox на передачу данных (погода → Open-Meteo, подсказки) */
+  try { await initDataConsent(); } catch (e) {}
+  /* Видимость строки поиска — из конфига */
+  try { applySearchVisibility(); } catch (e) {}
 
   applyTheme();
   bindShell();

@@ -54,7 +54,11 @@
 | `orbit3d.js` | 3D-орбитальный режим |
 | `i18n.js` | Языки интерфейса (реестр языков, словари, `tr()`) |
 | `_locales/` | Название и описание расширения для сторов (`__MSG_*__`) |
+| `icon-48/96/128.png` | Иконки расширения (генератор — `tools/make-icon.js`) |
+| `store/` | Материалы для публикации на AMO: summary, описания, политика данных, чек-лист |
+| `web-ext-config.cjs` | Настройки web-ext: линт и сборка без dev-файлов |
 | `tools/check-i18n.js` | Проверка полноты и дублей переводов |
+| `tools/make-icon.js` | Генератор иконок PNG |
 
 ## Локализация
 
@@ -101,3 +105,16 @@ node tools/check-i18n.js
 ## Запуск
 
 Firefox → `about:debugging#/runtime/this-firefox` → «Загрузить временное дополнение…» → выбрать `manifest.json`.
+
+## Публикация на AMO
+
+Материалы для листинга (summary, описания EN/RU, политика
+конфиденциальности, пошаговый чек-лист) — в папке [`store/`](store/README.md).
+
+```powershell
+npx.cmd --yes web-ext lint    # проверка: 0 ошибок
+npx.cmd --yes web-ext build   # архив → web-ext-artifacts/orbittab-1.5.zip
+```
+
+Требуется Firefox 140+ (`strict_min_version`); согласие на передачу
+данных (погода → Open-Meteo) запрашивается Firefox на лету.

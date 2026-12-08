@@ -317,22 +317,40 @@ input, textarea { font-family: inherit; }
 
 .engine-selector { position: relative; flex-shrink: 0; }
 
+/* Кнопка выбора поисковика — в стиле .cur-sel (конвертер/язык):
+   рамка, скругление 11px, акцентная рамка при открытии */
 .engine-btn {
   display: flex;
   align-items: center;
   gap: 3px;
   height: 44px;
   padding: 0 10px;
-  border: none;
-  border-radius: 999px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
   background: var(--surface-2);
   cursor: pointer;
   color: var(--text-dim);
-  transition: background 0.2s, color 0.2s;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
-.engine-btn:hover { background: var(--surface-3); color: var(--text); }
-.engine-btn .chev { opacity: 0.7; }
+.engine-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.engine-btn .chev {
+  opacity: 0.7;
+  color: var(--text-faint);
+  transition: transform 0.16s ease;
+}
+
+.engine-btn[aria-expanded="true"] {
+  border-color: rgba(var(--accent-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.15);
+}
+
+.engine-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
 .engine-ico {
   display: grid;
@@ -365,6 +383,7 @@ input, textarea { font-family: inherit; }
 
 .engine-ico img[hidden] { display: none; }
 
+/* Выпадающий список поисковиков — поверхность и скругления .cur-menu */
 .engine-dropdown {
   position: absolute;
   top: calc(100% + 12px);
@@ -373,37 +392,54 @@ input, textarea { font-family: inherit; }
   max-height: 320px;
   overflow-y: auto;
   background: var(--surface-solid);
-  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 6px;
+  border-radius: 14px;
+  padding: 7px;
   backdrop-filter: blur(calc(var(--blur) + 10px)) saturate(1.5);
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   z-index: 99;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
 }
 
+html[data-theme="dark"] .engine-dropdown { background: rgba(24, 27, 38, 0.97); }
+html[data-theme="glass"] .engine-dropdown { background: var(--surface-widget); }
 html[data-theme="light"] .engine-dropdown { background: var(--surface-solid); }
 
+/* Пункты — как .cur-opt: подсветка hover и акцент у выбранного */
 .engine-item {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 11px;
+  padding: 7px 10px;
+  border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   cursor: pointer;
   text-align: left;
   transition: background 0.15s;
 }
 
-.engine-item:hover, .engine-item.active { background: var(--surface-3); }
+.engine-item:hover { background: var(--surface-3); }
+
+.engine-item.active {
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.engine-item.active:hover { background: rgba(var(--accent-rgb), 0.26); }
+
+html[data-theme="glass"] .engine-item.active {
+  background: rgba(var(--accent-rgb), 0.34);
+  color: #ffffff;
+}
 
 .engine-item .engine-ico img {
   width: 20px;
@@ -413,6 +449,56 @@ html[data-theme="light"] .engine-dropdown { background: var(--surface-solid); }
 }
 
 .engine-item .engine-letter { width: 20px; height: 20px; font-size: 0.7rem; }
+
+/* Подсказки поиска — та же поверхность и пункты, что у .cur-menu/.cur-opt */
+.suggest-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px;
+  max-height: 264px;
+  overflow-y: auto;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(calc(var(--blur) + 10px)) saturate(1.5);
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+
+html[data-theme="dark"] .suggest-menu { background: rgba(24, 27, 38, 0.97); }
+html[data-theme="glass"] .suggest-menu { background: var(--surface-widget); }
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.87rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.suggest-item:hover, .suggest-item.active { background: var(--surface-3); }
+
+.suggest-item svg { flex-shrink: 0; color: var(--text-faint); }
+
+.suggest-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .search-form input {
   flex: 1;
@@ -1158,6 +1244,39 @@ body.dnd-active .hero.dnd-zone .hero-slot {
   min-height: 0;
 }
 
+/* --- Единая подсветка зон сброса виджетов ---
+   Любая доступная зона (рельс или слот центра) во время перетаскивания
+   видна пунктиром, а зона под указателем (.dnd-over) подсвечивается
+   ярче — одно и то же правило для боков и центра.
+   Пустые карманы (.dnd-zone) и пустые слоты пунктир уже имеют сами —
+   им outline не рисуем (иначе двойная граница), только заливка. */
+body.dnd-active .rail:not(.hidden):not(.dnd-zone),
+body.dnd-active .hero-slot:not(.hidden):not(.dnd-zone):not(:empty) {
+  outline: 2px dashed rgba(var(--accent-rgb), 0.38);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
+body.dnd-active .rail:not(.dnd-zone).dnd-over,
+body.dnd-active .hero-slot:not(.dnd-zone).dnd-over,
+body.dnd-active .hero.dnd-over {
+  outline: 2px solid rgba(var(--accent-rgb), 0.85);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+body.dnd-active .dnd-zone.dnd-over,
+body.dnd-active .hero-slot:empty.dnd-over {
+  outline: none;
+  background: rgba(var(--accent-rgb), 0.16);
+}
+/* Наведение внутри кармана центра: общий пунктир кармана — его,
+   слоту только заливка, чтобы не было двух колец */
+body.dnd-active .hero.dnd-zone .hero-slot.dnd-over {
+  outline: none;
+  background: rgba(var(--accent-rgb), 0.16);
+}
+body.dnd-active .hero.dnd-zone.dnd-over { outline: none; }
+
 .w-body { padding: 0 14px 14px; }
 
 /* --- Часы --- */
@@ -1301,6 +1420,33 @@ body.dnd-active .hero.dnd-zone .hero-slot {
   padding: 3px 8px;
   border-radius: 999px;
 }
+
+/* Кнопка ручного обновления погоды («Обновлять → Вручную»): в правом
+   верхнем углу контента, проявляется при наведении на виджет */
+.wx-wrap { position: relative; }
+.wx-refresh {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s, color 0.2s, background 0.2s;
+}
+.widget:hover .wx-refresh,
+.wx-refresh:focus-visible { opacity: 1; }
+.wx-refresh:hover { color: var(--text); background: var(--surface-3); }
+.wx-refresh.loading svg { animation: spin 0.9s linear infinite; }
+/* На тач-устройствах hover нет — кнопка видна всегда */
+@media (hover: none) { .wx-refresh { opacity: 1; } }
 
 .w-empty { text-align: center; padding: 6px 0 2px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .w-empty-icon { color: var(--text-faint); }
@@ -1595,6 +1741,12 @@ html[data-theme="glass"] .cur-menu { background: var(--surface-widget); }
 .cur-opt.sel .cur-opt-name { color: rgba(var(--accent-rgb), 0.85); }
 
 .cur-menu-empty { padding: 9px 10px; font-size: 0.8rem; color: var(--text-faint); }
+
+/* Выбор языка в настройках — та же кнопка, что у конвертера (класс
+   .cur-sel переиспользуется), и то же выпадающее меню .cur-menu */
+.lang-sel { width: 100%; font-size: 0.9rem; font-weight: 500; }
+.lang-sel:focus-visible { outline: none; }
+.lang-menu { z-index: 120; }
 
 /* В «стекле» поверхность светлая — вторичный текст и выбранный пункт
    должны оставаться читаемыми */
@@ -2365,6 +2517,12 @@ html[data-theme="glass"] .toast { background: rgba(24, 27, 38, 0.96); }
 @media (max-width: 1120px) {
   .layout { flex-direction: column; align-items: center; gap: 30px; }
   .main-col { min-height: 0; max-width: 760px; width: 100%; }
+  /* Рельсы внизу: центр (часы/погода), поиск и плитки идут первыми,
+     левые и правые виджеты — ниже поиска (порядок в DOM обратен
+     порядку на широком экране, разворачиваем через order) */
+  .main-col { order: 1; }
+  .rail-left { order: 2; }
+  .rail:not(.rail-left) { order: 3; }
   .rail {
     position: static;
     flex: 1 1 auto;

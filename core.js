@@ -13,14 +13,21 @@ const LS = {
 };
 
 const CFG_KEY = "orbitCfg";
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 
 const DEFAULT_CFG = {
   version: 2,
-  /* Язык интерфейса — код из реестра LANGS (см. i18n.js) */
-  lang: "ru",
+  /* Язык интерфейса — код из реестра LANGS (см. i18n.js).
+     Дефолт — английский (язык магазина); свои настройки сохраняются,
+     обновления не меняют язык тем, кто уже пользовался расширением. */
+  lang: "en",
   theme: "dark",
   accent: "#6c8cff",
+  /* Строка поиска видна по умолчанию; подсказки выключены — их
+     включают сами (настройки → Внешний вид), при включении Firefox
+     запрашивает разрешение на передачу поисковых запросов */
+  showSearch: true,
+  searchSuggest: false,
   bg: "",
   bgName: "",
   tileShape: "square",
@@ -37,13 +44,15 @@ const DEFAULT_CFG = {
      Любой виджет можно поставить в центр перетаскиванием. */
   heroSlots: ["clock", "weather"],
   uiSections: {},
+  /* Все виджеты выключены по умолчанию: чистая страница с плитками
+     и поиском, виджеты пользователь включает сам в настройках */
   widgets: {
-    clock:    { on: true, mode: "digital", h24: true, seconds: true, showDate: true },
-    calendar: { on: true, weekStart: 1, side: "left" },
-    weather:  { on: true, city: "", lat: null, lon: null, units: "c", refreshMin: 30, data: null, fetchedAt: 0 },
-    notes:    { on: true, autosave: true, text: "", side: "right" },
-    calc:     { on: true, prec: 0, expr: "", side: "left" },
-    currency: { on: true, side: "right", amount: "100", from: "USD", to: "RUB",
+    clock:    { on: false, mode: "digital", h24: true, seconds: true, showDate: true },
+    calendar: { on: false, weekStart: 1, side: "left" },
+    weather:  { on: false, city: "", lat: null, lon: null, units: "c", refreshMin: 30, data: null, fetchedAt: 0 },
+    notes:    { on: false, autosave: true, text: "", side: "right" },
+    calc:     { on: false, prec: 0, expr: "", side: "left" },
+    currency: { on: false, side: "right", amount: "100", from: "USD", to: "RUB",
                 prec: 2, refreshMin: 24, cache: { rates: {}, fetchedAt: 0, ts: 0 } },
     timer:    { on: false, totalSec: 1500, sound: true, side: "right" },
   },
@@ -176,6 +185,57 @@ function saveCfg(immediate) {
   };
   if (immediate) write();
   else _saveTimer = setTimeout(write, 300);
+}
+
+/* ------------------------------------------------------------
+   Согласия на передачу данных (Firefox built-in consent, FF 140+).
+   optional-типы объявлены в manifest.json (data_collection_permissions):
+   locationInfo — погода, searchTerms — подсказки поиска.
+   Система согласий отсутствует на старых Firefox и на обычных
+   страницах (тесты) — считаем передачу разрешённой, как и раньше.
+   ------------------------------------------------------------ */
+let _dcSystem = false;   /* подтверждена ли система согласий (getAll().data_collection) */
+/* По умолчанию всё разрешено: значение становится «настоящим» только
+   после того, как initDataConsent() увидел систему согласий */
+const _dcGranted = { locationInfo: true, searchTerms: true };
+
+/* Стартовая проверка (без запроса): ключ data_collection в ответе
+   getAll() есть только в Firefox 140+ — по нему и определяем систему */
+async function initDataConsent() {
+  try {
+    if (typeof browser === "undefined" || !browser.permissions || !browser.permissions.getAll) return;
+    const p = await browser.permissions.getAll();
+    if (p && Array.isArray(p.data_collection)) {
+      _dcSystem = true;
+      _dcGranted.locationInfo = p.data_collection.indexOf("locationInfo") >= 0;
+      _dcGranted.searchTerms = p.data_collection.indexOf("searchTerms") >= 0;
+    }
+  } catch (e) {}
+}
+
+/* Запросить согласие при необходимости. ВАЖНО: внутри функции нет
+   await до самого request() — browser.permissions.request() разрешено
+   вызывать только синхронно, внутри обработчика пользовательского
+   действия (MDN), иначе Firefox отклоняет запрос без диалога.
+   Поэтому вызывать ensureDataConsent() нужно прямо из клика/ввода,
+   а не после await. Возвращает Promise<boolean>. */
+function ensureDataConsent(type) {
+  if (!_dcSystem) return Promise.resolve(true);          /* системы нет — разрешено */
+  if (_dcGranted[type]) return Promise.resolve(true);    /* уже выдано */
+  if (typeof browser === "undefined" || !browser.permissions || !browser.permissions.request) {
+    return Promise.resolve(true);
+  }
+  let req;
+  try {
+    req = browser.permissions.request({ data_collection: [type] });
+  } catch (e) {
+    return Promise.resolve(false);
+  }
+  return Promise.resolve(req).then(ok => {
+    ok = !!ok;
+    if (ok) _dcGranted[type] = true;
+    return ok;
+  }).catch(() => false);
 }
 
 /* ------------------------------------------------------------
@@ -376,6 +436,14 @@ function icon(name, size) {
 /* ------------------------------------------------------------
    5. Мелкие утилиты UI
    ------------------------------------------------------------ */
+/* Экранирование текста из внешних/пользовательских источников
+   (названия городов из API, текст пользователя) для innerHTML */
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function h(tag, cls, html) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;

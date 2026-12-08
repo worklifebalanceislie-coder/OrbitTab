@@ -65,6 +65,7 @@ function _dndFinish(commit) {
   document.body.classList.remove("dnd-active");
   if (d.ghost) d.ghost.remove();
   d.card.classList.remove("dnd-dragging");
+  if (d.over) { d.over.classList.remove("dnd-over"); d.over = null; }
   if (!d.active) return; /* не успели начать — ничего не меняли */
   if (commit && d.opts.onDrop) d.opts.onDrop(d.card, d.container);
   else if (!commit && d.opts.onCancel) d.opts.onCancel();
@@ -122,6 +123,30 @@ function _dndPlace(x, y) {
     if (el && !zones.some(z => z.contains(el))) cont = null;
   }
   d.container = cont;
+  /* Единая подсветка цели: под указателем рельс или слот центра —
+     одинаковый синий контур (.dnd-over в style.css), пока тащишь.
+     Сам hero не подсвечиваем: он на всю ширину — вместо него светится
+     конкретный слот, в который упадёт карточка (как при броске) */
+  let over = cont;
+  if (cont && cont.id === "hero" && !cont.classList.contains("dnd-zone")) {
+    const els = [document.getElementById("hero-clock"), document.getElementById("hero-weather")];
+    let slot = null;
+    for (const el of els) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { slot = el; break; }
+    }
+    if (!slot) {
+      const hr = cont.getBoundingClientRect();
+      if (hr.width) slot = (x < hr.left + hr.width / 2) ? els[0] : els[1];
+    }
+    if (slot) over = slot;
+  }
+  if (d.over !== over) {
+    if (d.over) d.over.classList.remove("dnd-over");
+    d.over = over;
+    if (over) over.classList.add("dnd-over");
+  }
   if (!cont) return;
 
   /* Зона-приёмник без перестановки внутри (центр): часы и погода всегда
@@ -243,12 +268,15 @@ function renderWidgets() {
 
   /* Следы «карманов» от незавершённого перетаскивания */
   railR.classList.remove("dnd-zone");
-  if (railL) railL.classList.remove("dnd-zone");
+  railR.classList.remove("dnd-over");
+  if (railL) { railL.classList.remove("dnd-zone"); railL.classList.remove("dnd-over"); }
   if (hero) {
     hero.classList.remove("dnd-zone");
+    hero.classList.remove("dnd-over");
     hero.style.left = "";
     hero.style.top = "";
   }
+  [heroClock, heroWeather].forEach(s => { if (s) s.classList.remove("dnd-over"); });
 
   const split = (cfg.railLayout || "split") === "split";
 
@@ -550,6 +578,8 @@ function wmoInfo(code) {
 
 async function fetchWeather() {
   const w = cfg.widgets.weather;
+  /* Нет согласия на передачу координат (см. core.js) — в сеть не ходим */
+  if (!_dcGranted.locationInfo) return;
   if (w.lat == null || w.lon == null || _wxLoading) return;
   _wxLoading = true;
   try {
@@ -628,15 +658,29 @@ WIDGETS.push({
   render(body, w) {
     const unit = w.units === "f" ? "°F" : "°C";
 
-    if (w.lat == null) {
+    /* Город не выбран — или нет согласия на передачу координат */
+    const needConsent = w.lat != null && !_dcGranted.locationInfo;
+    if (w.lat == null || needConsent) {
+      const msg = needConsent
+        ? tr("Погода запрашивает разрешение на передачу местоположения")
+        : tr("Город не выбран");
+      const act = needConsent ? "weather-consent" : "open-weather-settings";
+      const label = needConsent ? tr("Разрешить") : tr("Выбрать город");
       body.innerHTML =
         '<div class="w-empty">' +
           '<div class="w-empty-icon">' + icon("location", 22) + "</div>" +
-          "<p>" + tr("Город не выбран") + "</p>" +
-          '<button type="button" class="btn btn-ghost" data-act="open-weather-settings">' + tr("Выбрать город") + "</button>" +
+          "<p>" + msg + "</p>" +
+          '<button type="button" class="btn btn-ghost" data-act="' + act + '">' + label + "</button>" +
         "</div>";
-      const b = body.querySelector("[data-act=open-weather-settings]");
-      if (b) b.addEventListener("click", () => { openDrawer("weather"); });
+      const b = body.querySelector("[data-act=" + act + "]");
+      if (b) b.addEventListener("click", () => {
+        if (!needConsent) { openDrawer("weather"); return; }
+        /* Жест пользователя — здесь можно запросить согласие */
+        ensureDataConsent("locationInfo").then(ok => {
+          if (ok) fetchWeather().then(() => rerenderWidget("weather"));
+          else toast(tr("Нет разрешения на передачу местоположения"));
+        });
+      });
       return;
     }
 
@@ -647,28 +691,49 @@ WIDGETS.push({
     }
 
     const info = wmoInfo(w.data.code);
-    /* Город — пользовательский текст (без перевода), геолокация — на текущем языке */
-    const city = w.city || tr("Ваше местоположение");
+    /* Город — пользовательский текст (без перевода), геолокация — на текущем
+       языке; esc() — название приходит из внешнего API геокодирования */
+    const city = esc(w.city || tr("Ваше местоположение"));
     const t = w.data;
     const minmax = (t.min != null && t.max != null)
       ? '<span class="wx-chip">' + t.min + "° / " + t.max + "°</span>"
       : "";
 
     body.innerHTML =
-      '<div class="wx-top">' +
-        '<span class="wx-icon" aria-hidden="true">' + info[0] + "</span>" +
-        '<div class="wx-main">' +
-          '<div class="wx-temp">' + t.temp + "<span>" + unit + "</span></div>" +
-          '<div class="wx-city" title="' + city + '">' + city + "</div>" +
+      '<div class="wx-wrap">' +
+        '<button type="button" class="wx-refresh" title="' + tr("Обновить погоду") + '" aria-label="' + tr("Обновить погоду") + '">' +
+          icon("refresh", 15) + "</button>" +
+        '<div class="wx-top">' +
+          '<span class="wx-icon" aria-hidden="true">' + info[0] + "</span>" +
+          '<div class="wx-main">' +
+            '<div class="wx-temp">' + t.temp + "<span>" + unit + "</span></div>" +
+            '<div class="wx-city" title="' + city + '">' + city + "</div>" +
+          "</div>" +
         "</div>" +
-      "</div>" +
-      '<div class="wx-desc">' + info[1] + "</div>" +
-      '<div class="wx-meta">' +
-        '<span class="wx-chip">' + tr("Ощущается {0}°", t.feels) + "</span>" +
-        minmax +
-        '<span class="wx-chip">💧 ' + t.humidity + "%</span>" +
-        '<span class="wx-chip">💨 ' + t.wind + "</span>" +
+        '<div class="wx-desc">' + info[1] + "</div>" +
+        '<div class="wx-meta">' +
+          '<span class="wx-chip">' + tr("Ощущается {0}°", t.feels) + "</span>" +
+          minmax +
+          '<span class="wx-chip">💧 ' + t.humidity + "%</span>" +
+          '<span class="wx-chip">💨 ' + t.wind + "</span>" +
+        "</div>" +
       "</div>";
+
+    /* Ручное обновление: главный смысл при refreshMin = 0 («Вручную») */
+    const wxBtn = body.querySelector(".wx-refresh");
+    wxBtn.addEventListener("click", async () => {
+      if (_wxLoading) return;
+      wxBtn.classList.add("loading");
+      /* Согласие на передачу координат — запрашиваем из клика (жест) */
+      if (!(await ensureDataConsent("locationInfo"))) {
+        wxBtn.classList.remove("loading");
+        toast(tr("Нет разрешения на передачу местоположения"));
+        return;
+      }
+      /* fetchWeather сам перерисует виджет при успехе; при ошибке
+         (см. catch внутри) снимаем спиннер, чтобы кнопка не зависла */
+      fetchWeather().then(() => wxBtn.classList.remove("loading"));
+    });
   },
 });
 

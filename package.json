@@ -1,0 +1,11 @@
+{
+  "name": "orbit-tab",
+  "version": "1.5.0",
+  "private": true,
+  "description": "OrbitTab — customizable new tab for Firefox",
+  "scripts": {
+    "lint": "npx --yes web-ext lint",
+    "build": "npx --yes web-ext build",
+    "start": "npx --yes web-ext run"
+  }
+}

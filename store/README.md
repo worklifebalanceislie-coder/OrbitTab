@@ -64,9 +64,11 @@ npx.cmd --yes web-ext build
 9. **What's new / release notes** — для версии 1.5: «Initial public
    release.» (или краткий список фич).
 10. **Data collection** — в манифесте уже объявлено
-    `data_collection_permissions: required=[none], optional=[locationInfo]`,
-    форму дополнительных вопросов этот ключ закрывает; всё раскрыто в
-    описании (раздел Privacy) и в политике.
+    `data_collection_permissions: required=[none], optional=[locationInfo,
+    searchTerms]`, форму дополнительных вопросов этот ключ закрывает; всё
+    раскрыто в описании (раздел Privacy) и в политике. Там же объявлены
+    `optional_host_permissions` (5 хостов эндпоинтов подсказок) —
+    упомянуть в разделе Permissions описания.
 
 ## После отправки
 

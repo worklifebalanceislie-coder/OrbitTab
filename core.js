@@ -198,6 +198,10 @@ let _dcSystem = false;   /* подтверждена ли система сог�
 /* По умолчанию всё разрешено: значение становится «настоящим» только
    после того, как initDataConsent() увидел систему согласий */
 const _dcGranted = { locationInfo: true, searchTerms: true };
+/* Выданные host-права (origins из permissions.getAll()) — нужны для
+   эндпоинтов подсказок: без них браузер блокирует fetch по CORS.
+   Обновляется при старте и после каждого успешного запроса. */
+let _dcOrigins = [];
 
 /* Стартовая проверка (без запроса): ключ data_collection в ответе
    getAll() есть только в Firefox 140+ — по нему и определяем систему */
@@ -210,6 +214,7 @@ async function initDataConsent() {
       _dcGranted.locationInfo = p.data_collection.indexOf("locationInfo") >= 0;
       _dcGranted.searchTerms = p.data_collection.indexOf("searchTerms") >= 0;
     }
+    if (p && Array.isArray(p.origins)) _dcOrigins = p.origins.slice();
   } catch (e) {}
 }
 
@@ -218,22 +223,34 @@ async function initDataConsent() {
    вызывать только синхронно, внутри обработчика пользовательского
    действия (MDN), иначе Firefox отклоняет запрос без диалога.
    Поэтому вызывать ensureDataConsent() нужно прямо из клика/ввода,
-   а не после await. Возвращает Promise<boolean>. */
-function ensureDataConsent(type) {
+   а не после await. Возвращает Promise<boolean>.
+   origins (опционально) — host-права, которые нужно получить вместе с
+   согласием одним диалогом (эндпоинты подсказок: без них браузер
+   блокирует fetch по CORS; при обновлении Firefox не выдаёт новые
+   host-права сам). */
+function ensureDataConsent(type, origins) {
   if (!_dcSystem) return Promise.resolve(true);          /* системы нет — разрешено */
-  if (_dcGranted[type]) return Promise.resolve(true);    /* уже выдано */
+  const dataOk = !!_dcGranted[type];
+  const needOrigins = (origins || []).filter(o => _dcOrigins.indexOf(o) < 0);
+  if (dataOk && !needOrigins.length) return Promise.resolve(true); /* всё выдано */
   if (typeof browser === "undefined" || !browser.permissions || !browser.permissions.request) {
     return Promise.resolve(true);
   }
+  const obj = {};
+  if (!dataOk) obj.data_collection = [type];
+  if (needOrigins.length) obj.origins = needOrigins;
   let req;
   try {
-    req = browser.permissions.request({ data_collection: [type] });
+    req = browser.permissions.request(obj);
   } catch (e) {
     return Promise.resolve(false);
   }
   return Promise.resolve(req).then(ok => {
     ok = !!ok;
-    if (ok) _dcGranted[type] = true;
+    if (ok) {
+      if (!dataOk) _dcGranted[type] = true;
+      needOrigins.forEach(o => { if (_dcOrigins.indexOf(o) < 0) _dcOrigins.push(o); });
+    }
     return ok;
   }).catch(() => false);
 }

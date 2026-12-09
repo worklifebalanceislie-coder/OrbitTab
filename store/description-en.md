@@ -80,6 +80,12 @@ A full privacy policy is available at: <PRIVACY_POLICY_URL>
 - **Optional data consents (locationInfo, searchTerms)** — requested by
   Firefox itself, only when you turn on the weather widget, enable search
   suggestions, or ask for your location.
+- **Optional access to suggestion endpoints** — the hosts of the official
+  autocomplete services of the supported engines
+  (`suggestqueries.google.com`, `duckduckgo.com`, `suggest.yandex.ru`,
+  `api.bing.com`, `*.wikipedia.org`), requested together with the
+  `searchTerms` consent when you enable search suggestions and used only
+  to fetch those suggestions.
 
 ## Requirements
 

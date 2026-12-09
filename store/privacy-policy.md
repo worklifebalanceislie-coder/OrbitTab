@@ -52,12 +52,15 @@ data is sent. You can turn the widget off at any time.
 
 Suggestions are **off by default**. If you turn them on in
 Settings → Appearance → "Search suggestions", Firefox asks for your
-permission to share search terms (the `searchTerms` data type). While you
-type, the text entered so far is sent to the suggestion endpoint of the
-search engine you selected (for example `suggestqueries.google.com` for
-Google or `duckduckgo.com` for DuckDuckGo) to fetch autocomplete
-proposals. If you decline the prompt, suggestions stay off and nothing is
-sent. You can turn them off at any time.
+permission to share search terms (the `searchTerms` data type). The same
+prompt also grants access to the suggestion endpoints of the supported
+engines (`suggestqueries.google.com`, `duckduckgo.com`,
+`suggest.yandex.ru`, `api.bing.com`, `*.wikipedia.org`) — without it the
+browser blocks these requests as cross-origin; this access is used only
+to fetch suggestions. While you type, the text entered so far is sent to
+the suggestion endpoint of the search engine you selected to fetch
+autocomplete proposals. If you decline the prompt, suggestions stay off
+and nothing is sent. You can turn them off at any time.
 
 ### 3. Currency codes — to open.er-api.com
 

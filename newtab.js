@@ -31,15 +31,27 @@ const ENGINE_SEARCH_URL = [
 
 /* Эндпоинты автодополнения для подсказок. Введённый префикс уходит
    выбранному поисковику — передача объявлена в манифесте
-   (optional: searchTerms) и включается согласием Firefox (настройки →
-   Внешний вид → «Подсказки поиска»). У поисковиков без публичного
-   эндпоинта подсказки просто не показываются. */
+   (optional: searchTerms), а доступ к самим эндпоинтам — в
+   optional_host_permissions; и то и другое запрашивается одним согласием
+   Firefox при включении (настройки → Внешний вид → «Подсказки поиска»).
+   У поисковиков без публичного эндпоинта подсказки не показываются. */
 const ENGINE_SUGGEST = [
   { match: "google", url: "https://suggestqueries.google.com/complete/search?client=firefox&hl={lang}&q=", type: "pair" },
   { match: "duck", url: "https://duckduckgo.com/ac/?q=", type: "ddg" },
   { match: "yandex", url: "https://suggest.yandex.ru/suggest-ff.cgi?part=", type: "pair" },
   { match: "wiki", url: "https://{wiki}.wikipedia.org/w/api.php?action=opensearch&limit=8&format=json&search=", type: "pair" },
   { match: "bing", url: "https://api.bing.com/osjson.aspx?query=", type: "pair" },
+];
+
+/* Host-права на эндпоинты подсказок (optional_host_permissions в манифесте):
+   без них браузер блокирует запрос по CORS. Запрашиваются одним диалогом
+   вместе с согласием searchTerms при включении подсказок. */
+const SUGGEST_ORIGINS = [
+  "https://suggestqueries.google.com/*",
+  "https://duckduckgo.com/*",
+  "https://suggest.yandex.ru/*",
+  "https://api.bing.com/*",
+  "https://*.wikipedia.org/*",
 ];
 
 function matchEngine(list, name) {
@@ -420,8 +432,14 @@ function makeSiteId() {
 }
 
 function normalizeSites(list) {
+  const seen = new Set();
   return (Array.isArray(list) ? list : []).filter(s => s && s.url).map(s => {
-    const out = { id: s.id || makeSiteId(), title: s.title || s.url, url: s.url };
+    /* Дубликаты id недопустимы: два сайта с одним ключом делят одно
+       состояние орбиты и садятся друг на друга точь-в-точь */
+    let id = s.id || makeSiteId();
+    if (seen.has(id)) id = makeSiteId();
+    seen.add(id);
+    const out = { id, title: s.title || s.url, url: s.url };
     if (s.color) out.color = normHex(s.color) || null;
     if (!out.color) delete out.color;
     return out;
@@ -788,41 +806,14 @@ function createSiteTile(site, index) {
       window.addEventListener("pointermove", onPointerMove);
       window.addEventListener("pointerup", onPointerUp);
     });
-  } else {
-    /* --- РЕЖИМ 2: DRAG-AND-DROP ДЛЯ 3D-ОРБИТЫ --- */
-    a.draggable = true;
-
-    a.addEventListener("dragstart", e => {
-      draggedIndex = index;
-      a.classList.add("dragging");
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", String(index));
-    });
-
-    a.addEventListener("dragend", () => {
-      draggedIndex = null;
-      a.classList.remove("dragging");
-      document.querySelectorAll(".tile.drag-over").forEach(el => el.classList.remove("drag-over"));
-    });
-
-    a.addEventListener("dragover", e => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      if (draggedIndex !== null && draggedIndex !== index) a.classList.add("drag-over");
-    });
-
-    a.addEventListener("dragleave", () => a.classList.remove("drag-over"));
-
-    a.addEventListener("drop", e => {
-      e.preventDefault();
-      a.classList.remove("drag-over");
-      if (draggedIndex === null || draggedIndex === index) return;
-      const movedItem = sites.splice(draggedIndex, 1)[0];
-      sites.splice(index, 0, movedItem);
-      draggedIndex = null;
-      saveSites();
-    });
   }
+  /* В3D-режиме нативный HTML5 drag-and-drop НЕ включаем (раньше был
+     «Режим 2» с draggable=true + drop): он конфликтовал с
+     pointer-перетаскиванием орбит в orbit3d.js — браузер при старте
+     нативного перетаскивания шлёт pointercancel, из-за чего pointerup
+     не доходил: обмен не срабатывал, планета не следовала за курсором,
+     приходилось «зажимать, увести в сторону, отпустить и пробовать
+     снова». Всё перетаскивание в 3D делает orbit3d.js. */
 
   /* --- ЛОГОТИП С КЭШИРОВАНИЕМ И ЗАПАСНЫМИ ИСТОЧНИКАМИ --- */
   let origin = "", domain = "", rootDomain = "", proto = "";
@@ -2000,7 +1991,7 @@ function buildDrawer() {
      синхронно из клика — иначе Firefox не показывает диалог */
   const suggestTgl = toggleSwitch(!!cfg.searchSuggest, on => {
     if (on) {
-      ensureDataConsent("searchTerms").then(ok => {
+      ensureDataConsent("searchTerms", SUGGEST_ORIGINS).then(ok => {
         if (ok) {
           cfg.searchSuggest = true;
           saveCfg(true);

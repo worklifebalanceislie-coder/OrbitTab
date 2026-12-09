@@ -10,6 +10,13 @@
     "128": "icon-128.png"
   },
   "permissions": ["storage", "search"],
+  "optional_host_permissions": [
+    "https://suggestqueries.google.com/*",
+    "https://duckduckgo.com/*",
+    "https://suggest.yandex.ru/*",
+    "https://api.bing.com/*",
+    "https://*.wikipedia.org/*"
+  ],
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
